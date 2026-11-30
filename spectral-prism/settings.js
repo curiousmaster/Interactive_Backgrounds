@@ -52,6 +52,11 @@ export default {
     },
     "view": {
         "perspective": true,
+        "rotationMode": "free",
+        "rotationSpeed": 1,
+        "damping": true,
+        "dampingFactor": 0.08,
+        "orbitAxis": "y",
         "orbit": true,
         "orbitSpeed": 4,
         "zoom": 1,

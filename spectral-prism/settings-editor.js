@@ -1,6 +1,7 @@
 import defaults from './settings.js';
 const copy = x => JSON.parse(JSON.stringify(x));
 const choices = {
+    rotationMode: ["free", "orbit", "locked"], orbitAxis: ["x", "y", "z"],
     source:["procedural","image","none"], fallback:["procedural","none"], animationAxis:["x","y","z"],
     colorMode: ['fixed','spectral','iridescent','material'], axis:['x','y','z'], pattern:['orbit','oscillate'],
     preset:['Dark Side','Soft Studio','Hard Studio','Neon','Laboratory','Cinematic','Cosmic','Rainbow','High Contrast','Custom'],
@@ -269,7 +270,8 @@ export function mountSettings(config, onChange) {
                         const reflectionRange = path.includes("reflectionEnvironment") ? {reflectionOpacity:[0,1,.01],reflectionStrength:[0,8,.05],reflectionRoughness:[0,1,.01],fresnelPower:[.1,10,.1],minReflectivity:[0,1,.01],maxReflectivity:[0,1,.01],chamferBoost:[0,4,.05],rotationX:[-180,180,1],rotationY:[-180,180,1],rotationZ:[-180,180,1],animationSpeed:[-30,30,.5],maxResolution:[256,2048,256],saturation:[0,2,.05],contrast:[0,2,.05],blur:[0,1,.01]}[key] : null;
                         const transmissionRange = path[0] === "transmission" ? {intensity:[0,2,.05],thickness:[0,4,.05],ior:[1,2.5,.01],dispersion:[0,.2,.005],roughness:[0,1,.01],absorption:[0,1,.005],maxLayers:[1,4,1],resolutionScale:[.25,1,.05]}[key] : null;
                         const backgroundRange = path.includes("backgroundImage") ? {intensity:[0,2,.01],opacity:[0,1,.01],blur:[0,1,.01],saturation:[0,2,.01],contrast:[0,2,.01],rotationX:[-180,180,1],rotationY:[-180,180,1],rotationZ:[-180,180,1],animationSpeed:[-30,30,.1],vignetteStrength:[0,1,.01],crossfadeDuration:[0,5,.1]}[key] : null;
-                        const r = backgroundRange || transmissionRange || reflectionRange || specific || special || (group === 'light' && key === 'count' ? [1, 8, 1] : ranges[key] || [0, 10, .1]);
+                        const viewRange = group === "view" ? {rotationSpeed:[.1,5,.05],dampingFactor:[.01,1,.01]}[key] : null;
+                        const r = viewRange || backgroundRange || transmissionRange || reflectionRange || specific || special || (group === 'light' && key === 'count' ? [1, 8, 1] : ranges[key] || [0, 10, .1]);
                         [input.min, input.max, input.step] = r;
                     }
                 }
@@ -348,7 +350,7 @@ export function mountSettings(config, onChange) {
         area.hidden = true;
         const buttons = document.createElement('div');
         buttons.className = 'buttons';
-        for (const [name, fn] of [['Reset', () => apply({})], ['Show JSON', () => { area.hidden = !area.hidden; area.value = JSON.stringify(config, null, 2); }], ['Import', () => { if (area.hidden) {
+        for (const [name, fn] of [['Reset camera', () => onChange('view.resetCamera')], ['Reset', () => apply({})], ['Show JSON', () => { area.hidden = !area.hidden; area.value = JSON.stringify(config, null, 2); }], ['Import', () => { if (area.hidden) {
                     area.hidden = false;
                     return;
                 } try {

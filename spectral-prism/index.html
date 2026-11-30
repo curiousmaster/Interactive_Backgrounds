@@ -167,6 +167,7 @@
         import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
         import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
         import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
+        import { TrackballControls } from 'three/addons/controls/TrackballControls.js';
         import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
         import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
         import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -186,7 +187,22 @@
         let camera = new T.PerspectiveCamera(48, 1, .1, 150);
         camera.position.set(0, 7, 24);
         let orbit = new OrbitControls(camera, renderer.domElement);
-        orbit.enableDamping = true;
+        let activeMode = 'orbit', appliedTilt = null, appliedZoom = null;
+        let resetCamera = true, interacting = false;
+        const orbitAxis = V();
+        function configureController() {
+            const v = c.view;
+            orbit.rotateSpeed = v.rotationSpeed;
+            if (activeMode === 'free') {
+                orbit.staticMoving = !v.damping;
+                orbit.dynamicDampingFactor = v.dampingFactor;
+            } else {
+                orbit.enableDamping = v.damping;
+                orbit.dampingFactor = v.dampingFactor;
+                orbit.enableRotate = activeMode !== 'locked';
+                orbit.autoRotate = false;
+            }
+        }
         const composer = new EffectComposer(renderer), pass = new RenderPass(scene, camera), bloom = new UnrealBloomPass(new T.Vector2(1, 1), 1.4, .45, .15);
         composer.addPass(pass);
         composer.addPass(bloom);
@@ -782,7 +798,43 @@
         }
         function addImpact(p, col, e) { if (impacts >= max)
             return; dummy.position.copy(p); dummy.scale.setScalar(.035 * Math.sqrt(e) * c.effects.impactStrength); dummy.updateMatrix(); impact.setMatrixAt(impacts, dummy.matrix); impact.setColorAt(impacts++, col.clone().multiplyScalar(e * c.light.intensity)); }
-        function updateView() { const old = camera.position.clone(), target = orbit.target.clone(); orbit.dispose(); camera = c.view.perspective ? new T.PerspectiveCamera(48, 1, .1, 150) : new T.OrthographicCamera(-12, 12, 12, -12, .1, 150); camera.position.copy(old); const r = old.distanceTo(target); camera.position.copy(target).add(V(0, Math.sin(T.MathUtils.degToRad(c.view.tilt)) * r, Math.cos(T.MathUtils.degToRad(c.view.tilt)) * r)); camera.zoom = c.view.zoom; orbit = new OrbitControls(camera, renderer.domElement); orbit.target.copy(target); orbit.enableDamping = true; pass.camera = camera; resize(); viewDirty = false; }
+        function updateView() {
+            const v = c.view, target = orbit.target.clone();
+            const projectionChanged = camera.isPerspectiveCamera !== v.perspective;
+            const modeChanged = activeMode !== v.rotationMode;
+            const tiltChanged = appliedTilt !== v.tilt;
+            const zoomChanged = appliedZoom !== v.zoom;
+            if (resetCamera || projectionChanged || modeChanged || tiltChanged || zoomChanged) {
+                const old = camera;
+                const radius = resetCamera ? Math.hypot(7,24) : Math.max(.1,old.position.distanceTo(target));
+                orbit.dispose();
+                if (projectionChanged) {
+                    camera = v.perspective ? new T.PerspectiveCamera(48,1,.1,150) : new T.OrthographicCamera(-12,12,12,-12,.1,150);
+                    camera.position.copy(old.position); camera.up.copy(old.up);
+                    camera.quaternion.copy(old.quaternion); camera.zoom = old.zoom;
+                }
+                if (resetCamera) target.set(0,0,0);
+                if (resetCamera || tiltChanged) {
+                    const angle = T.MathUtils.degToRad(v.tilt);
+                    camera.position.copy(target).add(V(0,Math.sin(angle)*radius,Math.cos(angle)*radius));
+                    camera.up.set(0,1,0);
+                }
+                if (v.rotationMode !== 'free') camera.up.set(0,1,0);
+                if (resetCamera || zoomChanged) camera.zoom = v.zoom;
+                camera.lookAt(target);
+                activeMode = v.rotationMode;
+                orbit = activeMode === 'free' ? new TrackballControls(camera,renderer.domElement) : new OrbitControls(camera,renderer.domElement);
+                orbit.target.copy(target);
+                interacting = false;
+                orbit.addEventListener('start',()=>{interacting=true;});
+                orbit.addEventListener('end',()=>{interacting=false;});
+                pass.camera = camera;
+                resize();
+                appliedTilt = v.tilt; appliedZoom = v.zoom; resetCamera = false;
+            }
+            configureController();
+            viewDirty = false;
+        }
         function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h); composer.setSize(w, h); if (camera.isPerspectiveCamera)
             camera.aspect = w / h;
         else {
@@ -790,9 +842,9 @@
             camera.right = 12 * w / h;
             camera.top = 12;
             camera.bottom = -12;
-        } camera.updateProjectionMatrix(); }
+        } camera.updateProjectionMatrix(); orbit.handleResize?.(); }
         addEventListener('resize', resize);
-        mountSettings(c, key => { if (key === '*' || key.startsWith('prisms.') || key === 'edges.showChamferEdges' || key.startsWith('light.source') || key === 'light.showSource' || key === 'light.count' || key === 'effects.dustCount')
+        mountSettings(c, key => { if (key === 'view.resetCamera' || key === '*') resetCamera = true; if (key === '*' || key.startsWith('prisms.') || key === 'edges.showChamferEdges' || key.startsWith('light.source') || key === 'light.showSource' || key === 'light.count' || key === 'effects.dustCount')
             dirty = true; if (key === '*' || key.startsWith('view.'))
             viewDirty = true; });
         const pick = new T.Raycaster(), plane = new T.Plane(), dragPoint = V();
@@ -803,7 +855,8 @@
             plane.setFromNormalAndCoplanarPoint(camera.getWorldDirection(V()), selected.mesh.position);
             orbit.enabled = false;
             renderer.domElement.setPointerCapture(e.pointerId);
-        } });
+            e.stopImmediatePropagation();
+        } }, true);
         renderer.domElement.addEventListener('pointermove', e => { setPointer(e); if (selected && pick.ray.intersectPlane(plane, dragPoint)) {
             selected.base.copy(dragPoint);
             selected.mesh.position.copy(dragPoint);
@@ -882,9 +935,15 @@
             scene.fog = new T.FogExp2(c.environment.background, c.environment.fog);
             floor.visible = c.environment.floor;
             orbit.enabled = c.controls.enabled && !selected;
-            orbit.autoRotate = c.view.orbit;
-            orbit.autoRotateSpeed = c.view.orbitSpeed / 6;
-            orbit.update();
+            // Automatic orbit is frame-rate independent and works in both controllers.
+            if (orbit.enabled && c.view.orbit && !interacting && activeMode !== 'locked') {
+                const axisName = activeMode === 'free' ? c.view.orbitAxis : 'y';
+                orbitAxis.set(Number(axisName==='x'),Number(axisName==='y'),Number(axisName==='z'));
+                const angle = -T.MathUtils.degToRad(c.view.orbitSpeed)*dt;
+                camera.position.sub(orbit.target).applyAxisAngle(orbitAxis,angle).add(orbit.target);
+                if (activeMode === 'free') camera.up.applyAxisAngle(orbitAxis,angle);
+            }
+            if (orbit.enabled) orbit.update();
             for (const o of objects) {
                 if (o !== selected) {
                     o.mesh.position.copy(o.base);
