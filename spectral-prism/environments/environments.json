@@ -10,5 +10,13 @@
     {
         "name": "Mountain Sunset",
         "file": "sunset.png"
+    },
+    {
+        "name": "Cosmic Odyssey",
+        "file": "cosmic.png"
+    },
+    {
+        "name": "Crystal Cavern",
+        "file": "crystal.png"
     }
 ]

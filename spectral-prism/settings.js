@@ -1,6 +1,6 @@
 export default {
     "editor": {
-        "enabled": false
+        "enabled": true
     },
     "simulation": {
         "mode": "assisted",
@@ -61,7 +61,31 @@ export default {
         "background": "#030308",
         "floor": false,
         "mirrors": false,
-        "fog": 0.019
+        "fog": 0.019,
+        "backgroundImage": {
+            "enabled": false,
+            "source": "reflection",
+            "file": "neon.png",
+            "projection": "equirectangular",
+            "intensity": 0.5,
+            "opacity": 1,
+            "blur": 0.1,
+            "saturation": 1,
+            "contrast": 1,
+            "rotationX": 0,
+            "rotationY": 0,
+            "rotationZ": 0,
+            "syncRotation": true,
+            "animate": false,
+            "animationSpeed": 2,
+            "animationAxis": "y",
+            "vignette": true,
+            "vignetteStrength": 0.3,
+            "refractThroughPrisms": true,
+            "affectBloom": false,
+            "crossfade": true,
+            "crossfadeDuration": 0.8
+        }
     },
     "environmentalLighting": {
         "enabled": true,

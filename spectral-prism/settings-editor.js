@@ -245,11 +245,14 @@ export function mountSettings(config, onChange) {
                 name.textContent = label(key);
                 row.append(name);
                 let input;
-                if (key === "file" && path.includes("reflectionEnvironment")) {
+                if (key === "file" && (path.includes("reflectionEnvironment") || path.includes("backgroundImage"))) {
                     input = document.createElement("select");
                     input.append(new Option("Select panorama", ""));
                     for (const item of catalog) if (typeof item.file === "string" && typeof item.name === "string") input.append(new Option(item.name,item.file));
                     if (value && !catalog.some(x=>x.file===value)) input.append(new Option(value+" (missing)",value));
+                } else if (path.includes('backgroundImage') && ['source','projection'].includes(key)) {
+                    input = document.createElement('select');
+                    (key === 'source' ? ['reflection','independent'] : ['equirectangular','flat']).forEach(v => input.append(new Option(label(v),v)));
                 } else if (path[0] === "transmission" && key === "mode") {
                     input = document.createElement("select");
                     ["classic", "physical", "advanced"].forEach(v => input.append(new Option(label(v), v)));
@@ -265,7 +268,8 @@ export function mountSettings(config, onChange) {
                         const special = group === 'environmentalLighting' ? {count:[1,8,1], radius:[.1,25,.1], rotation:[0,360,1], azimuth:[-180,180,1], elevation:[-90,90,1], distance:[1,50,1], decay:[0,2,.1], power:[.5,8,.1]}[key] : null;
                         const reflectionRange = path.includes("reflectionEnvironment") ? {reflectionOpacity:[0,1,.01],reflectionStrength:[0,8,.05],reflectionRoughness:[0,1,.01],fresnelPower:[.1,10,.1],minReflectivity:[0,1,.01],maxReflectivity:[0,1,.01],chamferBoost:[0,4,.05],rotationX:[-180,180,1],rotationY:[-180,180,1],rotationZ:[-180,180,1],animationSpeed:[-30,30,.5],maxResolution:[256,2048,256],saturation:[0,2,.05],contrast:[0,2,.05],blur:[0,1,.01]}[key] : null;
                         const transmissionRange = path[0] === "transmission" ? {intensity:[0,2,.05],thickness:[0,4,.05],ior:[1,2.5,.01],dispersion:[0,.2,.005],roughness:[0,1,.01],absorption:[0,1,.005],maxLayers:[1,4,1],resolutionScale:[.25,1,.05]}[key] : null;
-                        const r = transmissionRange || reflectionRange || specific || special || (group === 'light' && key === 'count' ? [1, 8, 1] : ranges[key] || [0, 10, .1]);
+                        const backgroundRange = path.includes("backgroundImage") ? {intensity:[0,2,.01],opacity:[0,1,.01],blur:[0,1,.01],saturation:[0,2,.01],contrast:[0,2,.01],rotationX:[-180,180,1],rotationY:[-180,180,1],rotationZ:[-180,180,1],animationSpeed:[-30,30,.1],vignetteStrength:[0,1,.01],crossfadeDuration:[0,5,.1]}[key] : null;
+                        const r = backgroundRange || transmissionRange || reflectionRange || specific || special || (group === 'light' && key === 'count' ? [1, 8, 1] : ranges[key] || [0, 10, .1]);
                         [input.min, input.max, input.step] = r;
                     }
                 }
@@ -273,10 +277,23 @@ export function mountSettings(config, onChange) {
                     input.checked = value;
                 else
                     input.value = value;
-                const out = document.createElement('small');
-                if (typeof value === 'number')
-                    out.textContent = value;
+                const numeric = input.type === 'range';
+                const out = document.createElement(numeric ? 'input' : 'small');
+                if (numeric) {
+                    out.type = 'number'; out.className = 'numeric-value';
+                    out.min = input.min; out.max = input.max; out.step = input.step;
+                    out.value = value; out.setAttribute('aria-label', label(key) + ' numeric value');
+                    const commit = () => {
+                        if (out.value === '' || !Number.isFinite(out.valueAsNumber)) return;
+                        input.value = Math.max(Number(input.min), Math.min(Number(input.max), out.valueAsNumber));
+                        input.oninput();
+                    };
+                    out.oninput = () => { if (out.validity.valid && out.value !== '') commit(); };
+                    out.onchange = () => { commit(); out.value = values[key]; };
+                    out.onkeydown = e => { if (e.key === 'Enter') { commit(); out.blur(); } };
+                }
                 input.oninput = () => { const v = input.type === 'checkbox' ? input.checked : typeof value === 'number' ? Number(input.value) : input.value; values[key] = v;
+                    if (path.includes('backgroundImage') && key === 'file' && v) { values.source = 'independent'; build(); onChange([...path,key].join('.')); return; }
                     if (path.includes("reflectionEnvironment") && key === "file" && v) { values.source = "image"; build(); onChange([...path,key].join(".")); return; }
                     if (group === 'environmentalLighting' && key === 'preset' && v !== 'Custom') {
                         const styles = {'Dark Side':['dark',.15,.1], 'Soft Studio':['studio',.8,.25], 'Hard Studio':['strip-lights',1.2,.03], Neon:['neon',1,.08], Laboratory:['laboratory',.8,.12], Cinematic:['studio',1.3,.05], Cosmic:['cosmic',.6,.08], Rainbow:['rainbow',1,.1], 'High Contrast':['strip-lights',1.5,.02]};
@@ -293,7 +310,7 @@ export function mountSettings(config, onChange) {
                         const selector = panel.querySelector('[data-search="environmental lighting preset preset"] select');
                         if (selector) selector.value = 'Custom';
                     }
-                    out.textContent = typeof v === 'number' ? v : ''; onChange([...path, key].join('.')); };
+                    if (numeric) out.value = v; onChange([...path, key].join('.')); };
                 row.append(input, out);
                 parent.append(row);
             }
