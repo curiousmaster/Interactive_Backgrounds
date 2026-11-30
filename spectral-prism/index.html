@@ -292,18 +292,18 @@
         // transmission captures, without adding a physical optical boundary.
         const bgUniforms = { mapA:{value:null}, mapB:{value:null}, blend:{value:1},
             rotation:{value:new T.Matrix3()}, intensity:{value:.5}, opacity:{value:1},
-            blur:{value:.1}, saturation:{value:1}, contrast:{value:1}, flat:{value:0},
+            blur:{value:.1}, saturation:{value:1}, contrast:{value:1}, flatProjection:{value:0},
             vignette:{value:.3}, base:{value:new T.Color()}, aspect:{value:1} };
         const bgMaterial = new T.ShaderMaterial({uniforms:bgUniforms, side:T.BackSide,
             depthWrite:false, depthTest:false, toneMapped:false,
             vertexShader:`varying vec3 dir; varying vec4 clip; void main(){dir=position; clip=projectionMatrix*modelViewMatrix*vec4(position,1.); gl_Position=clip;}`,
             fragmentShader:`varying vec3 dir; varying vec4 clip;
                 uniform sampler2D mapA,mapB; uniform mat3 rotation;
-                uniform float blend,intensity,opacity,blur,saturation,contrast,flat,vignette,aspect; uniform vec3 base;
+                uniform float blend,intensity,opacity,blur,saturation,contrast,flatProjection,vignette,aspect; uniform vec3 base;
                 vec3 tap(sampler2D tex,vec2 uv){vec2 d=vec2(blur*.035,blur*.07); return (texture2D(tex,uv).rgb*4.+texture2D(tex,uv+vec2(d.x,0.)).rgb+texture2D(tex,uv-vec2(d.x,0.)).rgb+texture2D(tex,uv+vec2(0.,d.y)).rgb+texture2D(tex,uv-vec2(0.,d.y)).rgb)/8.;}
                 void main(){vec3 n=normalize(rotation*normalize(dir)); vec2 screen=clip.xy/clip.w*.5+.5;
                 vec2 uv=vec2(atan(n.z,n.x)/6.2831853+.5,asin(clamp(n.y,-1.,1.))/3.14159265+.5);
-                if(flat>.5) uv=screen;
+                if(flatProjection>.5) uv=screen;
                 vec3 col=mix(tap(mapA,uv),tap(mapB,uv),blend);
                 col=mix(vec3(dot(col,vec3(.2126,.7152,.0722))),col,saturation);
                 col=max(vec3(0.),(col-.18)*contrast+.18)*intensity;
@@ -341,7 +341,7 @@
             u.blend.value=b.crossfade&&bgPrevious?Math.min(1,(performance.now()-bgStart)/Math.max(1,b.crossfadeDuration*1000)):1;
             if(u.blend.value===1&&bgPrevious){bgPrevious.dispose();bgPrevious=null;u.mapA.value=bgCurrent;}
             for(const k of ['intensity','opacity','blur','saturation','contrast'])u[k].value=b[k];
-            u.flat.value=Number(b.projection==='flat');u.vignette.value=b.vignette?b.vignetteStrength:0;
+            u.flatProjection.value=Number(b.projection==='flat');u.vignette.value=b.vignette?b.vignetteStrength:0;
             u.base.value.set(c.environment.background);sky.position.copy(camera.position);sky.visible=true;
         }
         function makeReflectionLayer(g) {
