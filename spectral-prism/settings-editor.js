@@ -1,4 +1,252 @@
 import defaults from './settings.js?v=11';
+
+// Context-sensitive help for every configuration leaf.
+const parameterHelp = {
+    "editor.enabled": "Controls whether the settings panel starts open. The Settings button remains available.",
+    "editor.mode": "Simple shows essential parameters; Advanced shows the complete settings interface.",
+    "editor.hideInactiveParameters": "Hides settings belonging to disabled features when possible.",
+    "simulation.mode": "Physical traces emitted rays; assisted aims emitters at prisms; choreographed uses scripted targeting.",
+    "simulation.speed": "Scales simulation animation speed.",
+    "simulation.wavelengths": "Number of sampled wavelengths in the optical spectrum; higher values improve detail but cost more CPU time.",
+    "simulation.maxBounces": "Maximum optical interactions along a ray path.",
+    "simulation.maxSegments": "Limits the total number of traced ray segments.",
+    "simulation.minEnergy": "Stops tracing branches below this energy threshold.",
+    "simulation.quality": "Controls the quality/performance trade-off for optical ray simulation.",
+    "prisms.chamfer": "Bevels prism edges; larger values produce wider bevels.",
+    "prisms.count": "Number of prism geometry and motion elements. Higher counts may increase processing cost.",
+    "prisms.shape": "Selects the prism geometry; mixed uses multiple shapes.",
+    "prisms.distribution": "Selects how prisms are arranged in space.",
+    "prisms.size": "Controls the size of prism geometry and motion elements.",
+    "prisms.variation": "Controls random variation in prism sizes.",
+    "prisms.rotation": "Enables independent automatic prism rotation.",
+    "prisms.rotationSpeed": "Controls how quickly prism geometry and motion rotates.",
+    "prisms.randomAxes": "Assigns different rotation axes to individual prisms.",
+    "prisms.drift": "Enables gentle movement away from initial prism positions.",
+    "prisms.driftSpeed": "Controls the speed of prism drift.",
+    "prisms.material": "Selects the optical material and its refractive properties.",
+    "prisms.customIndex": "Sets the refractive index when the custom material is selected.",
+    "prisms.dispersion": "Controls how strongly different wavelengths separate.",
+    "prisms.roughness": "Higher values soften reflections; lower values produce sharper highlights.",
+    "prisms.opacity": "Controls visibility of the prism surface material, separately from reflection opacity.",
+    "prisms.spacing": "Scales the distance between prism positions independently of their size.",
+    "prisms.clearance": "Adds a minimum gap between conservative collision bounding spheres.",
+    "prisms.collisionPrevention": "Prevents bounding spheres from overlapping using positional separation.",
+    "prisms.collisionResponse": "Soft gently separates prisms; rigid also applies approximate bounce and spin.",
+    "prisms.restitution": "Controls rigid collision bounciness: 0 is inelastic, 1 is fully elastic in the ideal model.",
+    "prisms.friction": "Controls approximate tangential momentum transfer during rigid impacts.",
+    "prisms.linearDamping": "Gradually reduces rigid-body movement.",
+    "prisms.initialVelocity": "Sets the initial speed assigned to prisms when created.",
+    "prisms.cohesion": "Attracts moving prisms towards their original positions.",
+    "prisms.boundaryRadius": "Distance from the scene centre at which soft containment pushes moving prisms inward.",
+    "light.showSource": "Shows the decorative emitter geometry.",
+    "light.sourceShape": "Selects the visible emitter shape.",
+    "light.sourceSize": "Controls the size of the visible emitter.",
+    "light.sourceColor": "Sets the colour of the visible emitter.",
+    "light.count": "Number of light emitters elements. Higher counts may increase processing cost.",
+    "light.type": "Selects the light spectrum or emitter behaviour.",
+    "light.wavelength": "Sets monochromatic light wavelength in nanometres (380–780).",
+    "light.intensity": "Adjusts the strength or brightness of light emitters. Higher values produce a stronger effect.",
+    "light.width": "Controls the width of light emitters.",
+    "light.tracking": "Allows emitters to track prism targets.",
+    "light.pulse": "Enables pulsing emitter intensity.",
+    "light.pulseSpeed": "Controls the rate of emitter pulses.",
+    "optics.refraction": "Enables bending of rays at material interfaces.",
+    "optics.chromatic": "Enables wavelength-dependent refraction and spectral separation.",
+    "optics.fresnel": "Enables angle-dependent reflection and transmission of optical rays.",
+    "optics.internalReflection": "Allows rays to reflect inside prisms, including total internal reflection.",
+    "optics.absorption": "Controls attenuation of light as it travels through the material.",
+    "view.perspective": "Switches between perspective and orthographic projection.",
+    "view.rotationMode": "Free permits unrestricted camera rotation; orbit maintains an upright view; locked disables rotation.",
+    "view.rotationSpeed": "Controls how quickly camera rotates.",
+    "view.damping": "Smooths camera motion after input.",
+    "view.dampingFactor": "Controls the amount of camera motion smoothing.",
+    "view.orbitAxis": "Selects the axis for automatic camera orbit.",
+    "view.orbit": "Enables automatic camera rotation.",
+    "view.orbitSpeed": "Controls automatic camera orbit speed.",
+    "view.zoom": "Changes the apparent magnification of the scene.",
+    "view.tilt": "Sets the initial camera tilt in degrees.",
+    "environment.background": "Sets the solid scene background colour.",
+    "environment.floor": "Shows or hides the scene floor.",
+    "environment.mirrors": "Enables optical boundary reflections; leave off to let rays escape.",
+    "environment.fog": "Controls atmospheric fog density.",
+    "environment.backgroundImage.enabled": "Turns visible background panorama on or off.",
+    "environment.backgroundImage.source": "Selects the source of visible background panorama.",
+    "environment.backgroundImage.file": "Selects an image from the environment manifest.",
+    "environment.backgroundImage.projection": "Equirectangular wraps the image around the scene; flat displays it in screen space.",
+    "environment.backgroundImage.intensity": "Adjusts the strength or brightness of visible background panorama. Higher values produce a stronger effect.",
+    "environment.backgroundImage.opacity": "Controls visibility: 0 is transparent and 1 is fully opaque.",
+    "environment.backgroundImage.blur": "Higher values soften image detail or reflections.",
+    "environment.backgroundImage.saturation": "0 removes colour; 1 preserves original saturation; higher values increase colour intensity.",
+    "environment.backgroundImage.contrast": "Adjusts the difference between dark and bright areas; 1 is neutral.",
+    "environment.backgroundImage.rotationX": "Rotates the environment image around the X axis, in degrees.",
+    "environment.backgroundImage.rotationY": "Rotates the environment image around the Y axis, in degrees.",
+    "environment.backgroundImage.rotationZ": "Rotates the environment image around the Z axis, in degrees.",
+    "environment.backgroundImage.syncRotation": "Legacy option for synchronizing background rotation; hidden in v11.",
+    "environment.backgroundImage.animate": "Enables automatic environment image rotation.",
+    "environment.backgroundImage.animationSpeed": "Controls automatic image rotation speed; negative values reverse direction.",
+    "environment.backgroundImage.animationAxis": "Selects the axis around which the image rotates.",
+    "environment.backgroundImage.vignette": "Darkens the edges of the background image.",
+    "environment.backgroundImage.vignetteStrength": "Controls the amount of edge darkening.",
+    "environment.backgroundImage.refractThroughPrisms": "Requests inclusion of the background in advanced transmission rendering.",
+    "environment.backgroundImage.affectBloom": "Controls whether the background contributes directly to bloom.",
+    "environment.backgroundImage.crossfade": "Enables smooth transitions between background images.",
+    "environment.backgroundImage.crossfadeDuration": "Duration of background image transitions in seconds.",
+    "environment.backgroundImage.blurAlgorithm": "Gaussian uses cached Canvas filtering; legacy uses five taps; none disables blur.",
+    "environment.backgroundImage.blurResolution": "Maximum processing resolution for Gaussian background blur; higher values cost more memory.",
+    "environmentalLighting.enabled": "Turns environmental lighting on or off.",
+    "environmentalLighting.ambient.enabled": "Turns ambient lighting on or off.",
+    "environmentalLighting.ambient.color": "Sets the colour of ambient lighting.",
+    "environmentalLighting.ambient.intensity": "Adjusts the strength or brightness of ambient lighting. Higher values produce a stronger effect.",
+    "environmentalLighting.ambient.hemisphere": "Uses sky and ground colours for ambient illumination.",
+    "environmentalLighting.ambient.groundColor": "Sets the lower hemisphere lighting colour.",
+    "environmentalLighting.specular.enabled": "Turns specular highlights on or off.",
+    "environmentalLighting.specular.color": "Sets the colour of specular highlights.",
+    "environmentalLighting.specular.intensity": "Adjusts the strength or brightness of specular highlights. Higher values produce a stronger effect.",
+    "environmentalLighting.specular.roughness": "Higher values soften reflections; lower values produce sharper highlights.",
+    "environmentalLighting.environment.enabled": "Turns scene environment on or off.",
+    "environmentalLighting.environment.intensity": "Adjusts the strength or brightness of scene environment. Higher values produce a stronger effect.",
+    "environmentalLighting.environment.rotation": "Rotates the procedural lighting environment horizontally.",
+    "environmentalLighting.environment.style": "Selects the procedural lighting environment style.",
+    "environmentalLighting.environment.verticalRotation": "Tilts the procedural lighting environment.",
+    "environmentalLighting.environment.blur": "Higher values soften image detail or reflections.",
+    "environmentalLighting.directional.enabled": "Turns directional lights on or off.",
+    "environmentalLighting.directional.color": "Sets the colour of directional lights.",
+    "environmentalLighting.directional.intensity": "Adjusts the strength or brightness of directional lights. Higher values produce a stronger effect.",
+    "environmentalLighting.directional.azimuth": "Horizontal direction of directional illumination in degrees.",
+    "environmentalLighting.directional.elevation": "Vertical angle of directional illumination in degrees.",
+    "environmentalLighting.directional.count": "Number of directional lights elements. Higher counts may increase processing cost.",
+    "environmentalLighting.directional.spread": "Angular spread between directional lights.",
+    "environmentalLighting.point.enabled": "Turns point lights on or off.",
+    "environmentalLighting.point.count": "Number of point lights elements. Higher counts may increase processing cost.",
+    "environmentalLighting.point.intensity": "Adjusts the strength or brightness of point lights. Higher values produce a stronger effect.",
+    "environmentalLighting.point.color": "Sets the colour of point lights.",
+    "environmentalLighting.point.distance": "Controls light range or panel distance, depending on the section.",
+    "environmentalLighting.point.decay": "Controls how rapidly point light intensity falls with distance.",
+    "environmentalLighting.point.radius": "Controls the spatial extent of point lights.",
+    "environmentalLighting.point.height": "Vertical position of point lights.",
+    "environmentalLighting.point.colorVariation": "Allows individual lights to use varying colours.",
+    "environmentalLighting.rim.enabled": "Turns rim lighting on or off.",
+    "environmentalLighting.rim.color": "Sets the colour of rim lighting.",
+    "environmentalLighting.rim.intensity": "Adjusts the strength or brightness of rim lighting. Higher values produce a stronger effect.",
+    "environmentalLighting.rim.power": "Controls the angular concentration of rim highlights.",
+    "environmentalLighting.rim.width": "Controls the width of rim lighting.",
+    "environmentalLighting.animated.enabled": "Turns animated lights on or off.",
+    "environmentalLighting.animated.count": "Number of animated lights elements. Higher counts may increase processing cost.",
+    "environmentalLighting.animated.speed": "Controls the rate of animated lights animation or processing.",
+    "environmentalLighting.animated.radius": "Controls the spatial extent of animated lights.",
+    "environmentalLighting.animated.intensity": "Adjusts the strength or brightness of animated lights. Higher values produce a stronger effect.",
+    "environmentalLighting.animated.colorVariation": "Allows individual lights to use varying colours.",
+    "environmentalLighting.animated.axis": "Selects the axis of animated light motion.",
+    "environmentalLighting.animated.pattern": "Selects orbital or oscillating light movement.",
+    "environmentalLighting.animated.speedVariation": "Varies the movement speed of individual animated lights.",
+    "environmentalLighting.spectral.enabled": "Turns spectral lights on or off.",
+    "environmentalLighting.spectral.intensity": "Adjusts the strength or brightness of spectral lights. Higher values produce a stronger effect.",
+    "environmentalLighting.spectral.radius": "Controls the spatial extent of spectral lights.",
+    "environmentalLighting.spectral.count": "Number of spectral lights elements. Higher counts may increase processing cost.",
+    "environmentalLighting.fresnel.enabled": "Turns Fresnel highlights on or off.",
+    "environmentalLighting.fresnel.intensity": "Adjusts the strength or brightness of Fresnel highlights. Higher values produce a stronger effect.",
+    "environmentalLighting.fresnel.color": "Sets the colour of Fresnel highlights.",
+    "environmentalLighting.fresnel.falloff": "Controls how rapidly Fresnel highlights fade with viewing angle.",
+    "environmentalLighting.masterIntensity": "Scales environmental lighting globally.",
+    "environmentalLighting.exposure": "Adjusts image or lighting brightness before final display.",
+    "environmentalLighting.preset": "Applies a predefined environmental lighting configuration.",
+    "environmentalLighting.studioPanels.count": "Number of procedural studio panels elements. Higher counts may increase processing cost.",
+    "environmentalLighting.studioPanels.size": "Controls the size of procedural studio panels elements.",
+    "environmentalLighting.studioPanels.distance": "Controls light range or panel distance, depending on the section.",
+    "environmentalLighting.studioPanels.brightness": "Controls procedural panel brightness.",
+    "environmentalLighting.studioPanels.temperature": "Sets the approximate studio light colour temperature in kelvin.",
+    "environmentalLighting.shadows.enabled": "Turns shadows on or off.",
+    "environmentalLighting.shadows.resolution": "Requested shadow map resolution.",
+    "environmentalLighting.shadows.softness": "Requested shadow edge softness.",
+    "environmentalLighting.shadows.bias": "Offsets shadow depth comparisons to reduce self-shadowing artifacts.",
+    "environmentalLighting.reflectionEnvironment.enabled": "Turns environment reflections on or off.",
+    "environmentalLighting.reflectionEnvironment.source": "Selects image, procedural or no reflection environment.",
+    "environmentalLighting.reflectionEnvironment.file": "Selects an image from the environment manifest.",
+    "environmentalLighting.reflectionEnvironment.intensity": "Adjusts the strength or brightness of environment reflections. Higher values produce a stronger effect.",
+    "environmentalLighting.reflectionEnvironment.exposure": "Adjusts image or lighting brightness before final display.",
+    "environmentalLighting.reflectionEnvironment.saturation": "0 removes colour; 1 preserves original saturation; higher values increase colour intensity.",
+    "environmentalLighting.reflectionEnvironment.contrast": "Adjusts the difference between dark and bright areas; 1 is neutral.",
+    "environmentalLighting.reflectionEnvironment.rotationX": "Rotates the environment image around the X axis, in degrees.",
+    "environmentalLighting.reflectionEnvironment.rotationY": "Rotates the environment image around the Y axis, in degrees.",
+    "environmentalLighting.reflectionEnvironment.rotationZ": "Rotates the environment image around the Z axis, in degrees.",
+    "environmentalLighting.reflectionEnvironment.blur": "Higher values soften image detail or reflections.",
+    "environmentalLighting.reflectionEnvironment.animate": "Enables automatic environment image rotation.",
+    "environmentalLighting.reflectionEnvironment.animationSpeed": "Controls automatic image rotation speed; negative values reverse direction.",
+    "environmentalLighting.reflectionEnvironment.animationAxis": "Selects the axis around which the image rotates.",
+    "environmentalLighting.reflectionEnvironment.affectPrisms": "Controls whether the environment reflection is applied to prisms.",
+    "environmentalLighting.reflectionEnvironment.affectLightSources": "Controls whether the environment reflection is applied to emitter geometry.",
+    "environmentalLighting.reflectionEnvironment.affectFloor": "Controls whether the environment reflection is applied to the floor.",
+    "environmentalLighting.reflectionEnvironment.reflectionOnly": "Keeps the reflection image separate from the visible scene background.",
+    "environmentalLighting.reflectionEnvironment.fallback": "Selects the fallback when the reflection image cannot be loaded.",
+    "environmentalLighting.reflectionEnvironment.maxResolution": "Limits reflection image resolution to reduce GPU memory use.",
+    "environmentalLighting.reflectionEnvironment.independentLayer": "Enables the separate reflection surface layer.",
+    "environmentalLighting.reflectionEnvironment.reflectionOpacity": "Controls visibility of the independent reflection layer.",
+    "environmentalLighting.reflectionEnvironment.reflectionStrength": "Scales brightness of the independent reflection layer.",
+    "environmentalLighting.reflectionEnvironment.reflectionRoughness": "Controls softness of the independent reflection layer.",
+    "environmentalLighting.reflectionEnvironment.fresnelModulation": "Varies reflection intensity according to viewing angle.",
+    "environmentalLighting.reflectionEnvironment.fresnelPower": "Controls the angular falloff of Fresnel reflection modulation.",
+    "environmentalLighting.reflectionEnvironment.minReflectivity": "Lower bound for reflection modulation.",
+    "environmentalLighting.reflectionEnvironment.maxReflectivity": "Upper bound for reflection modulation.",
+    "environmentalLighting.reflectionEnvironment.tint": "Applies a colour tint to environment reflections.",
+    "environmentalLighting.reflectionEnvironment.frontFaces": "Includes front-facing surfaces in the reflection layer.",
+    "environmentalLighting.reflectionEnvironment.backFaces": "Includes back-facing surfaces in the reflection layer.",
+    "environmentalLighting.reflectionEnvironment.chamferReflections": "Enables reflection highlights on bevelled edges.",
+    "environmentalLighting.reflectionEnvironment.chamferBoost": "Scales reflection highlights on bevelled edges.",
+    "environmentalLighting.reflectionEnvironment.mirrorDiagnostic": "Uses a mirror-like diagnostic appearance to inspect reflections.",
+    "environmentalLighting.reflectionEnvironment.debugLogging": "Enables reflection loading diagnostics in the browser console.",
+    "environmentalLighting.reflectionEnvironment.autoRetry": "Allows automatic retry of failed reflection loading.",
+    "environmentalLighting.reflectionEnvironment.showPreview": "Displays the selected reflection panorama preview.",
+    "bloom.enabled": "Turns bloom on or off.",
+    "bloom.strength": "Adjusts the magnitude of bloom.",
+    "bloom.radius": "Controls the spread of the bloom glow.",
+    "bloom.threshold": "Minimum brightness required to contribute to bloom.",
+    "effects.halo": "Enables decorative glow around beams.",
+    "effects.haloStrength": "Controls beam halo brightness.",
+    "effects.dust": "Enables atmospheric dust particles.",
+    "effects.dustCount": "Number of dust particles; higher values increase rendering cost.",
+    "effects.impactGlow": "Shows glow at optical ray intersections, not physical collisions.",
+    "effects.impactStrength": "Controls brightness of optical intersection glow.",
+    "effects.trails": "Enables fading optical trails.",
+    "effects.trailLength": "Controls how long trails persist.",
+    "effects.trailOpacity": "Controls visibility of fading trails.",
+    "effects.iridescence": "Enables decorative angle-dependent spectral colour effects.",
+    "effects.caustics": "Enables approximate decorative caustic effects.",
+    "effects.internalLight": "Shows optical rays travelling inside prisms.",
+    "effects.pulses": "Enables decorative travelling light pulses.",
+    "effects.flare": "Requests decorative flare effects.",
+    "controls.enabled": "Turns interaction controls on or off.",
+    "controls.dragPrisms": "Allows manual prism dragging using the existing interaction controls.",
+    "controls.showStats": "Displays simulation performance statistics.",
+    "edges.enabled": "Turns prism outlines on or off.",
+    "edges.color": "Sets the colour of prism outlines.",
+    "edges.opacity": "Controls visibility: 0 is transparent and 1 is fully opaque.",
+    "edges.thickness": "Controls the width of prism outline lines.",
+    "edges.glow": "Enables glow around prism outlines.",
+    "edges.glowIntensity": "Controls outline glow brightness.",
+    "edges.showChamferEdges": "Includes bevel edges in outlines.",
+    "edges.showHiddenEdges": "Allows outlines behind other surfaces to be shown.",
+    "edges.colorMode": "Selects fixed, spectral, iridescent or material-based outline colours.",
+    "transmission.enabled": "Turns visual transmission on or off.",
+    "transmission.mode": "Selects classic, physical or advanced visual refraction. Advanced uses additional scene capture.",
+    "transmission.intensity": "Adjusts the strength or brightness of visual transmission. Higher values produce a stronger effect.",
+    "transmission.thickness": "Controls the apparent optical thickness used for visual refraction.",
+    "transmission.useMaterialIOR": "Uses the selected optical material refractive index for transmission.",
+    "transmission.ior": "Sets the custom transmission refractive index.",
+    "transmission.chromaticAberration": "Enables colour separation in visual transmission.",
+    "transmission.dispersion": "Controls how strongly different wavelengths separate.",
+    "transmission.roughness": "Higher values soften reflections; lower values produce sharper highlights.",
+    "transmission.absorption": "Controls attenuation of light as it travels through the material.",
+    "transmission.tint": "Applies a colour tint to visual transmission.",
+    "transmission.multiLayer": "Requests multiple layers of visual refraction.",
+    "transmission.maxLayers": "Limits the number of transmission layers.",
+    "transmission.refractPrisms": "Includes other prisms in advanced transmission rendering.",
+    "transmission.refractBeams": "Includes light beams in advanced transmission rendering.",
+    "transmission.refractDust": "Includes dust particles in advanced transmission rendering.",
+    "transmission.resolutionScale": "Scales transmission render resolution; lower values improve performance.",
+    "transmission.quality": "Controls the quality/performance trade-off for visual transmission.",
+    "environmentMaps.linkImages": "Uses the background image for reflections too. Other image parameters remain independent."
+};
+
 const copy = x => JSON.parse(JSON.stringify(x));
 const choices = { modeEditor:["simple","advanced"], collisionResponse:["soft","rigid"], blurAlgorithm:["gaussian","none","legacy"],
     rotationMode: ["free", "orbit", "locked"], orbitAxis: ["x", "y", "z"],
@@ -161,6 +409,53 @@ export function mountSettings(config, onChange) {
     let selectedPreset = 'Default';
     let searchQuery = '';
     const expanded = new Map();
+    // One floating, non-blocking help popup, outside the scrolling settings panel.
+    const help = document.createElement('div');
+    help.id = 'parameterHelp';
+    help.setAttribute('role', 'tooltip');
+    help.hidden = true;
+    help.style.cssText = 'position:fixed;z-index:2147483647;max-width:min(320px,calc(100vw - 24px));box-sizing:border-box;padding:12px 14px;border:1px solid #526079;border-radius:8px;background:#141a29;color:#e8eefb;box-shadow:0 8px 30px #0009;font:13px/1.5 system-ui,sans-serif;pointer-events:none;overflow-wrap:anywhere';
+    document.body.append(help);
+    let helpOwner = null, helpTimer;
+    function hideHelp() {
+        clearTimeout(helpTimer);
+        if (helpOwner) helpOwner.querySelectorAll('input,select').forEach(el => el.removeAttribute('aria-describedby'));
+        helpOwner = null; help.hidden = true;
+    }
+    function showHelp(row, path, title, immediate = false) {
+        hideHelp(); helpOwner = row;
+        const open = () => {
+            if (!row.isConnected || panel.hidden || helpOwner !== row) return;
+            const heading = document.createElement('strong'); heading.textContent = title;
+            heading.style.display = 'block'; heading.style.marginBottom = '5px';
+            const body = document.createElement('div'); body.textContent = parameterHelp[path];
+            help.replaceChildren(heading, body);
+            const input = row.querySelector('input[type=range]');
+            if (input) {
+                const range = document.createElement('div');
+                range.style.cssText = 'margin-top:7px;color:#aab8cf;font-size:12px';
+                range.textContent = `Range: ${input.min} – ${input.max} · Step: ${input.step}`;
+                help.append(range);
+            }
+            help.hidden = false;
+            const r = row.getBoundingClientRect(), h = help.getBoundingClientRect(), margin = 10;
+            let x = r.left - h.width - margin;
+            if (x < margin) x = r.right + margin;
+            if (x + h.width > innerWidth - margin) x = Math.max(margin, innerWidth - h.width - margin);
+            let y = r.top;
+            if (x < r.right && x + h.width > r.left) y = r.bottom + margin + h.height < innerHeight ? r.bottom + margin : r.top - h.height - margin;
+            help.style.left = `${x}px`;
+            help.style.top = `${Math.max(margin, Math.min(y, innerHeight - h.height - margin))}px`;
+            row.querySelectorAll('input,select').forEach(el => el.setAttribute('aria-describedby', help.id));
+        };
+        if (immediate) open(); else helpTimer = setTimeout(open, 450);
+    }
+    panel.addEventListener('scroll', hideHelp, true);
+    window.addEventListener('resize', hideHelp);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') hideHelp(); });
+    document.addEventListener('pointerdown', e => { if (!helpOwner?.contains(e.target)) hideHelp(); });
+    toggle.addEventListener('click', hideHelp);
+
 
     function apply(data, presetName = '') {
         selectedPreset = presetName;
@@ -170,6 +465,7 @@ export function mountSettings(config, onChange) {
         onChange('*');
     }
     function build() {
+        hideHelp();
         panel.replaceChildren();
         const h = document.createElement('h2');
         h.textContent = 'Spectral Prism';
@@ -200,6 +496,14 @@ export function mountSettings(config, onChange) {
             }
         };
         panel.append(preset);
+        parameterHelp['ui.preset'] = 'Loads a built-in configuration. Applying a preset replaces current settings.';
+        parameterHelp['ui.search'] = 'Searches parameter names and sections, including Advanced parameters.';
+        for (const [el, path, title] of [[mode,'editor.mode','Settings mode'],[preset,'ui.preset','Preset'],[search,'ui.search','Search settings']]) {
+            el.addEventListener('pointerenter', e => { if(e.pointerType !== 'touch') showHelp(el,path,title); });
+            el.addEventListener('pointerleave', () => { if(helpOwner === el) hideHelp(); });
+            el.addEventListener('focus', () => showHelp(el,path,title));
+            el.addEventListener('blur', () => { if(helpOwner === el) hideHelp(); });
+        }
         const sections = [];
         const display={...config,environment:{...config.environment},environmentalLighting:{...config.environmentalLighting}};
         delete display.environment.backgroundImage;delete display.environmentalLighting.reflectionEnvironment;
@@ -328,12 +632,23 @@ export function mountSettings(config, onChange) {
                     }
                     if (numeric) out.value = v; onChange([...path, key].join('.')); };
                 row.append(input, out);
+                const helpPath = [...path,key].join('.');
+                row.addEventListener('pointerenter', e => { if (e.pointerType !== 'touch') showHelp(row, helpPath, label(key)); });
+                row.addEventListener('pointerleave', () => { if (helpOwner === row) hideHelp(); });
+                row.addEventListener('focusin', () => showHelp(row, helpPath, label(key)));
+                row.addEventListener('focusout', e => { if (!row.contains(e.relatedTarget) && helpOwner === row) hideHelp(); });
+                name.style.cursor = 'help';
+                name.style.textDecoration = 'underline dotted #77849b';
+                name.style.textUnderlineOffset = '3px';
+                name.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') { e.preventDefault(); showHelp(row, helpPath, label(key), true); } });
+                name.addEventListener('click', e => { e.preventDefault(); });
                 parent.append(row);
             }
             }
             addRows(values, d, [group]);
         }
         function filterSettings() {
+            hideHelp();
             searchQuery = search.value;
             const q = searchQuery.trim().toLowerCase();
             clearSearch.disabled = !searchQuery;
@@ -387,4 +702,3 @@ export function mountSettings(config, onChange) {
         refresh: build
     };
 }
-
