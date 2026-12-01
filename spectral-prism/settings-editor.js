@@ -1,7 +1,46 @@
-import defaults from './settings.js?v=11';
+import defaults from './settings.js?v=11.2';
 
 // Context-sensitive help for every configuration leaf.
 const parameterHelp = {
+    "light.motion.enabled": "Enables independent emitter movement; off restores legacy positioning.",
+    "light.motion.mode": "Selects the trajectory or targeting mode for this subsection.",
+    "light.motion.referenceFrame": "World keeps motion independent of the camera; camera rotates the path with the view.",
+    "light.motion.center": "Selects origin, geometric centroid or volume-weighted barycentre.",
+    "light.motion.speed": "Motion rate; orbital and precession speeds are degrees per second, breathing is cycles per second.",
+    "light.motion.radius": "Base orbit radius in scene units.",
+    "light.motion.autoRadius": "Expands the orbit to accommodate the cluster.",
+    "light.motion.radiusMultiplier": "Scales automatic radius relative to cluster extent.",
+    "light.motion.axis": "Selects the orbital or precession axis.",
+    "light.motion.inclination": "Tilts the orbit plane in degrees.",
+    "light.motion.eccentricity": "Controls ellipse eccentricity.",
+    "light.motion.phase": "Initial angular offset in degrees.",
+    "light.motion.distribution": "Controls phase spacing and independent speed variation.",
+    "light.motion.counterRotation": "Alternates orbital direction between emitters.",
+    "light.motion.independentAxes": "Assigns different orbital axes to successive sources.",
+    "light.motion.speedVariation": "Relative variation in independent source speeds.",
+    "light.motion.radiusVariation": "Relative variation in orbital radius.",
+    "light.motion.inclinationVariation": "Variation in orbital inclination in degrees.",
+    "light.motion.targeting.mode": "Selects the trajectory or targeting mode for this subsection.",
+    "light.motion.targeting.smoothing": "Smooths changes in beam direction.",
+    "light.motion.targeting.trackingSpeed": "Controls how quickly the beam turns toward its target.",
+    "light.motion.targeting.switchInterval": "Seconds between target changes.",
+    "light.motion.targeting.prediction": "Extrapolates moving target positions using velocity.",
+    "light.motion.targeting.predictionTime": "Seconds ahead to predict target position.",
+    "light.motion.breathing.enabled": "Enables independent emitter movement; off restores legacy positioning.",
+    "light.motion.breathing.amplitude": "Fractional radius oscillation.",
+    "light.motion.breathing.speed": "Motion rate; orbital and precession speeds are degrees per second, breathing is cycles per second.",
+    "light.motion.precession.enabled": "Enables independent emitter movement; off restores legacy positioning.",
+    "light.motion.precession.speed": "Motion rate; orbital and precession speeds are degrees per second, breathing is cycles per second.",
+    "light.motion.precession.axis": "Selects the orbital or precession axis.",
+    "light.motion.visuals.showOrbit": "Displays a sampled trajectory guide.",
+    "light.motion.visuals.orbitColor": "Colour of orbit and trail guides.",
+    "light.motion.visuals.orbitOpacity": "Opacity of orbit guides.",
+    "light.motion.visuals.trails": "Displays recent emitter positions.",
+    "light.motion.visuals.trailLength": "Trail history in seconds.",
+    "light.motion.visuals.trailOpacity": "Opacity of source trails.",
+    "light.motion.visuals.showDirection": "Shows a short beam direction guide.",
+    "light.motion.visuals.showTarget": "Marks the current target.",
+
     "editor.enabled": "Controls whether the settings panel starts open. The Settings button remains available.",
     "editor.mode": "Simple shows essential parameters; Advanced shows the complete settings interface.",
     "editor.hideInactiveParameters": "Hides settings belonging to disabled features when possible.",
@@ -365,13 +404,18 @@ const animationSpeeds = {5: 2, 7: 8, 8: 1, 10: 4, 11: 0.5};
 Object.values(presets).forEach((preset, i) => {
     const file = reflectionFiles[i];
     preset.edges = { ...preset.edges, enabled: false };
-    preset.environment = { ...preset.environment, mirrors: false };
+    const panoramas=['studio','sunset','studio','crystal','studio','neon','studio','neon','cosmic','crystal','neon','sunset'];
+    const modes=['stationary','elliptical','circular','spherical','stationary','figure8','stationary','lissajous','spherical','pendulum','spiral','elliptical'];
+    const panorama=panoramas[i]+'.png';
+    preset.environment = { ...preset.environment, mirrors: false, backgroundImage:{enabled:file!=='none',file:panorama,intensity:.45,blur:.12} };
+    preset.environmentMaps={linkImages:true};
+    preset.light={...preset.light,motion:{enabled:true,mode:modes[i],speed:[0,5,8,7,0,8,0,18,6,5,10,4][i],distribution:i===7?'independent':'even',counterRotation:i===7}};
     preset.environmentalLighting = {
         ...preset.environmentalLighting,
         reflectionEnvironment: {
             enabled: file !== 'none',
             source: 'image',
-            file: file === 'none' ? 'neon.png' : file + '.png',
+            file: panorama,
             intensity: reflectionIntensities[i],
             reflectionOpacity: reflectionOpacities[i],
             animate: animatedPresets.includes(i),
@@ -380,6 +424,7 @@ Object.values(presets).forEach((preset, i) => {
     };
 });
 
+presets['Lissajous Constellation']={light:{count:3,motion:{enabled:true,mode:'lissajous',speed:8,radius:12,inclination:25,distribution:'clustered'}},environment:{mirrors:false,backgroundImage:{enabled:true,file:'cosmic.png',intensity:.45}},environmentMaps:{linkImages:true},environmentalLighting:{reflectionEnvironment:{enabled:true,source:'image',file:'cosmic.png'}},edges:{enabled:false}};
 // Inherit the current defaults, but explicitly disable mirrors and edges.
 const defaultPreset = copy(defaults);
 defaultPreset.environment.mirrors = false;
@@ -556,7 +601,7 @@ export function mountSettings(config, onChange) {
                 }
                 const row = document.createElement('label');
                 row.className = 'setting';
-                row.dataset.simple=String(['enabled','count','shape','size','spacing','clearance','collisionPrevention','collisionResponse','restitution','material','rotation','rotationSpeed','drift','opacity','speed','type','intensity','width','showSource','refraction','chromatic','perspective','rotationMode','zoom','orbit','orbitSpeed','background','floor','fog','linkImages','file','blur','strength','halo','dust','trails','iridescence','caustics','dragPrisms'].includes(key));
+                row.dataset.simple=String((path[0]==='light'&&path[1]==='motion'&&['mode','radius','autoRadius','axis','inclination','distribution'].includes(key))||['enabled','count','shape','size','spacing','clearance','collisionPrevention','collisionResponse','restitution','material','rotation','rotationSpeed','drift','opacity','speed','type','intensity','width','showSource','refraction','chromatic','perspective','rotationMode','zoom','orbit','orbitSpeed','background','floor','fog','linkImages','file','blur','strength','halo','dust','trails','iridescence','caustics','dragPrisms'].includes(key));
                 row.dataset.search = (path.map(label).join(' ') + ' ' + key + ' ' + label(key)).toLowerCase();
                 const name = document.createElement('span');
                 name.textContent = label(key);
@@ -573,6 +618,10 @@ export function mountSettings(config, onChange) {
                 } else if (path[0] === "transmission" && key === "mode") {
                     input = document.createElement("select");
                     ["classic", "physical", "advanced"].forEach(v => input.append(new Option(label(v), v)));
+                } else if (path[0]==='light' && path[1]==='motion' && ({mode:true,referenceFrame:true,center:true,distribution:true})[key]) {
+                    input=document.createElement('select');
+                    const opts=key==='mode'?(path.includes('targeting')?['center','barycenter','nearest','assigned','random','roundRobin','fixed','sweep','maximum']:['camera','stationary','circular','elliptical','spherical','figure8','spiral','pendulum','random','lissajous']):key==='referenceFrame'?['world','camera']:key==='center'?['origin','centroid','barycenter']:['even','independent','clustered'];
+                    opts.forEach(v=>input.append(new Option(label(v),v)));
                 } else if (choices[key]) {
                     input = document.createElement('select');
                     choices[key].forEach(v => input.append(new Option(label(v), v)));
@@ -587,7 +636,8 @@ export function mountSettings(config, onChange) {
                         const transmissionRange = path[0] === "transmission" ? {intensity:[0,2,.05],thickness:[0,4,.05],ior:[1,2.5,.01],dispersion:[0,.2,.005],roughness:[0,1,.01],absorption:[0,1,.005],maxLayers:[1,4,1],resolutionScale:[.25,1,.05]}[key] : null;
                         const backgroundRange = path.includes("backgroundImage") ? {intensity:[0,2,.01],opacity:[0,1,.01],blur:[0,1,.01],saturation:[0,2,.01],contrast:[0,2,.01],rotationX:[-180,180,1],rotationY:[-180,180,1],rotationZ:[-180,180,1],animationSpeed:[-30,30,.1],vignetteStrength:[0,1,.01],crossfadeDuration:[0,5,.1]}[key] : null;
                         const viewRange = group === "view" ? {rotationSpeed:[.1,5,.05],dampingFactor:[.01,1,.01]}[key] : null;
-                        const r = viewRange || backgroundRange || transmissionRange || reflectionRange || specific || special || (group === 'light' && key === 'count' ? [1, 8, 1] : ranges[key] || [0, 10, .1]);
+                        const motionRange=path[0]==='light'&&path[1]==='motion'?{speed:path.includes('breathing')?[0,2,.05]:[-60,60,.5],radius:[1,60,.5],radiusMultiplier:[1,4,.05],inclination:[-90,90,1],eccentricity:[0,.95,.05],phase:[0,360,1],speedVariation:[0,.9,.05],radiusVariation:[0,.9,.05],inclinationVariation:[0,90,1],trackingSpeed:[.1,20,.1],switchInterval:[.1,60,.1],predictionTime:[0,5,.1],amplitude:[0,.9,.05],orbitOpacity:[0,1,.05],trailLength:[.1,15,.1]}[key]:null;
+                        const r = motionRange || viewRange || backgroundRange || transmissionRange || reflectionRange || specific || special || (group === 'light' && key === 'count' ? [1, 8, 1] : ranges[key] || [0, 10, .1]);
                         [input.min, input.max, input.step] = r;
                     }
                 }
@@ -702,3 +752,4 @@ export function mountSettings(config, onChange) {
         refresh: build
     };
 }
+

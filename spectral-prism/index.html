@@ -175,7 +175,7 @@
         import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
         import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
         import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
-        import defaults from './settings.js?v=11';
+        import defaults from './settings.js?v=11.2';
         const { mountSettings } = await import('./settings-editor.js?v=' + Date.now());
         const c = structuredClone(defaults), V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), rand = (a, b) => a + Math.random() * (b - a), axis = () => V(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize();
         const scene = new T.Scene(), renderer = new T.WebGLRenderer({
@@ -598,6 +598,7 @@
             objects.length = optical.length = emitters.length = 0;
             for (let i = 0; i < Math.min(8, c.light.count); i++) emitters.push(makeEmitter());
             selected = null;
+            sourceStates.length=0;
             const n = Math.min(50, Math.max(1, Math.round(c.prisms.count))), shapes = ['triangular', 'cube', 'tetrahedron', 'sphere', 'diamond', 'hexagonal'];
             for (let i = 0; i < n; i++) {
                 const g = geometry(c.prisms.shape === 'mixed' ? shapes[i % 6] : c.prisms.shape), mat = new T.MeshPhysicalMaterial({
@@ -955,11 +956,74 @@
                 }if(!changed)break;
             }
         }
+        const sourceStates = [], sourceGuides = new T.Group();
+        scene.add(sourceGuides);
+        let sourceClock=0, sourceDelta=0;
+        const sourceAxis = a => V(+(a==='x'), +(a==='y'), +(a==='z'));
+        function sourceCenter(m){
+            if(m.center==='origin'||!objects.length)return V();
+            let sum=0, p=V();
+            for(const o of objects){const w=m.center==='barycenter'?Math.max(.001,o.radius**3):1;p.addScaledVector(o.mesh.position,w);sum+=w;}
+            return p.divideScalar(sum);
+        }
+        function sourcePath(m,a,i,r){
+            let x=Math.cos(a),y=0,z=Math.sin(a);
+            switch(m.mode){
+                case 'elliptical': z*=Math.sqrt(1-m.eccentricity**2);break;
+                case 'spherical': y=Math.sin(a*.71+i)*.8; x*=Math.sqrt(1-y*y);z*=Math.sqrt(1-y*y);break;
+                case 'figure8': x=Math.sin(a);z=.65*Math.sin(2*a);break;
+                case 'spiral': {const k=.75+.25*Math.sin(a*.37);x*=k;z*=k;y=.45*Math.sin(a*.53);break;}
+                case 'pendulum': {const q=Math.sin(a)*1.5+i*2.1;x=Math.cos(q);z=Math.sin(q);break;}
+                case 'random': y=.4*Math.sin(a*1.73+i);x*=.8+.2*Math.sin(a*.91);break;
+                case 'lissajous': x=Math.sin(2*a);y=.5*Math.sin(3*a+i);z=Math.cos(a);break;
+            }
+            const tilt=T.MathUtils.degToRad(m.inclination+(i%3-1)*m.inclinationVariation);
+            const p=V(x,y,z).applyAxisAngle(V(1,0,0),tilt);
+            const ax=m.independentAxes?['x','y','z'][i%3]:m.axis;
+            if(ax==='x')p.applyAxisAngle(V(0,0,1),Math.PI/2);
+            if(ax==='z')p.applyAxisAngle(V(1,0,0),Math.PI/2);
+            if(m.precession.enabled)p.applyAxisAngle(sourceAxis(m.precession.axis),sourceClock*T.MathUtils.degToRad(m.precession.speed));
+            if(m.mode==='camera'||m.referenceFrame==='camera')p.applyQuaternion(camera.quaternion);
+            return p.multiplyScalar(r);
+        }
+        function sourcePose(j){
+            const m=c.light.motion, n=Math.max(1,emitters.length), legacy=j*2*Math.PI/n+(c.light.type==='rotating'?now*.3:0);
+            if(!m.enabled){const o=V(-11*Math.cos(legacy),1.5*Math.sin(legacy),11*Math.sin(legacy)),target=objects[j%objects.length].mesh.position.clone();if(c.light.type==='pointer')target.copy(pointerWorld);else if(!c.light.tracking&&c.simulation.mode==='physical')target.set(0,0,0);return {o,d:target.sub(o).normalize()};}
+            const s=sourceStates[j]??=( {angle:0,d:null,targetIndex:0,next:0,trail:[]} );
+            const center=sourceCenter(m), extent=Math.max(0,...objects.map(o=>o.mesh.position.distanceTo(center)+o.radius));
+            const phase=T.MathUtils.degToRad(m.phase)+(m.distribution==='clustered'?j*.3:j*2*Math.PI/n);
+            if(!['stationary','camera'].includes(m.mode))s.angle+=sourceDelta*T.MathUtils.degToRad(m.speed)*(m.counterRotation&&j%2?-1:1)*(1+(m.distribution==='independent'?(j%3-1)*m.speedVariation:0));
+            let r=m.autoRadius?Math.max(m.radius,extent*m.radiusMultiplier):m.radius;
+            r*=1+(j%3-1)*m.radiusVariation;
+            if(m.breathing.enabled)r*=1+m.breathing.amplitude*Math.sin(sourceClock*m.breathing.speed*2*Math.PI);
+            let offset=sourcePath(m,s.angle+phase,j,r);
+            const safe=extent+Math.max(.25,c.light.sourceSize);if(offset.length()<safe){if(offset.lengthSq()<1e-8)offset.set(1,0,0);offset.setLength(safe);}
+            const o=center.clone().add(offset), t=m.targeting;let target=center.clone(), chosen=null;
+            if(t.mode==='nearest')chosen=objects.reduce((a,b)=>!a||b.mesh.position.distanceToSquared(o)<a.mesh.position.distanceToSquared(o)?b:a,null);
+            if(t.mode==='assigned')chosen=objects[j%objects.length];
+            if(['random','roundRobin'].includes(t.mode)){if(sourceClock>=s.next){s.targetIndex=t.mode==='random'?Math.floor(Math.random()*objects.length):(s.targetIndex+1)%objects.length;s.next=sourceClock+Math.max(.1,t.switchInterval);}chosen=objects[s.targetIndex%objects.length];}
+            if(t.mode==='maximum'){let best=-1;for(const candidate of objects){const d=candidate.mesh.position.clone().sub(o).normalize();let score=0;for(const b of objects){const v=b.mesh.position.clone().sub(o),along=v.dot(d);if(along>0&&v.addScaledVector(d,-along).length()<=b.radius)score++;}if(score>best){best=score;chosen=candidate;}}}
+            if(chosen){target.copy(chosen.mesh.position);if(t.prediction&&chosen.velocity)target.addScaledVector(chosen.velocity,t.predictionTime);}
+            if(t.mode==='barycenter')target.copy(sourceCenter({...m,center:'barycenter'}));
+            if(t.mode==='center')target.copy(sourceCenter({...m,center:'centroid'}));
+            if(t.mode==='sweep')target.add(V(Math.sin(sourceClock)*extent*.5,Math.cos(sourceClock*.7)*extent*.5,0));
+            if(c.light.type==='pointer')target.copy(pointerWorld);
+            let d=t.mode==='fixed'?V(0,0,-1):target.clone().sub(o).normalize();if(d.lengthSq()<1e-8)d.set(0,0,-1);
+            if(t.smoothing&&s.d&&t.mode!=='fixed'){const q=new T.Quaternion().setFromUnitVectors(s.d,d);const blend=new T.Quaternion().slerp(q,1-Math.exp(-sourceDelta*t.trackingSpeed));d=s.d.clone().applyQuaternion(blend).normalize();}s.d=d.clone();
+            const v=m.visuals;
+            function line(points,color,opacity){if(points.length<2)return;const g=new T.BufferGeometry().setFromPoints(points),mat=new T.LineBasicMaterial({color,transparent:true,opacity,depthWrite:false});sourceGuides.add(new T.Line(g,mat));}
+            if(v.showOrbit){const points=[];for(let k=0;k<=96;k++)points.push(sourcePath(m,k/96*Math.PI*2+phase,j,r).add(center));line(points,v.orbitColor,v.orbitOpacity);}
+            if(v.trails){s.trail.push({p:o.clone(),t:sourceClock});s.trail=s.trail.filter(x=>sourceClock-x.t<=v.trailLength).slice(-240);line(s.trail.map(x=>x.p),v.orbitColor,v.trailOpacity);}else s.trail=[];
+            if(v.showDirection)line([o,o.clone().addScaledVector(d,Math.min(r,4))],0xffffff,.8);
+            if(v.showTarget){const p=chosen?chosen.mesh.position:target;const mesh=new T.Mesh(new T.SphereGeometry(.12,8,6),new T.MeshBasicMaterial({color:0xffff99,depthTest:false}));mesh.position.copy(p);sourceGuides.add(mesh);}
+            return {o,d};
+        }
         function frame(t) {
             requestAnimationFrame(frame);
             const dt = Math.min(.05, (t - last) / 1000);
             last = t;
             now += dt * c.simulation.speed;
+            sourceClock += dt * c.simulation.speed; sourceDelta += dt * c.simulation.speed;
             if (dirty)
                 rebuild();
             if (viewDirty)
@@ -1005,14 +1069,9 @@
                 segments = impacts = pulses = hits = 0;
                 lit.length = 0;
                 const count = Math.min(low ? 24 : 96, Math.max(4, c.simulation.wavelengths));
+                for(const child of [...sourceGuides.children])dispose(child);
                 for (let j = 0; j < Math.min(8, c.light.count); j++) {
-                    const a = j * 2 * Math.PI / c.light.count + (c.light.type === 'rotating' ? now * .3 : 0), o = V(-11 * Math.cos(a), 1.5 * Math.sin(a), 11 * Math.sin(a));
-                    const target = objects[j % objects.length].mesh.position.clone();
-                    if (c.light.type === 'pointer')
-                        target.copy(pointerWorld);
-                    else if (!c.light.tracking && c.simulation.mode === 'physical')
-                        target.set(0, 0, 0);
-                    const d = target.sub(o).normalize();
+                    const {o,d}=sourcePose(j);
                     const emitter = emitters[j];
                     if (emitter) {
                         emitter.position.copy(o);
@@ -1028,6 +1087,7 @@
                         trace(start, direction, w, mono ? 1 : 1 / Math.sqrt(count));
                     }
                 }
+                sourceDelta=0;
                 bg.setDrawRange(0, segments * 2);
                 bg.attributes.position.needsUpdate = bg.attributes.color.needsUpdate = true;
                 for (const [mesh, n] of [[halo, segments], [impact, impacts], [pulseMesh, pulses]]) {

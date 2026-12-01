@@ -1,6 +1,6 @@
 export default {
     "editor": {
-        "enabled": false,
+        "enabled": true,
         "mode": "simple",
         "hideInactiveParameters": false
     },
@@ -53,7 +53,55 @@ export default {
         "width": 0.045,
         "tracking": false,
         "pulse": false,
-        "pulseSpeed": 2
+        "pulseSpeed": 2,
+        "motion": {
+            "enabled": true,
+            "mode": "circular",
+            "referenceFrame": "world",
+            "center": "barycenter",
+            "speed": 8,
+            "radius": 12,
+            "autoRadius": true,
+            "radiusMultiplier": 1.5,
+            "axis": "y",
+            "inclination": 25,
+            "eccentricity": 0.4,
+            "phase": 0,
+            "distribution": "even",
+            "counterRotation": false,
+            "independentAxes": false,
+            "speedVariation": 0,
+            "radiusVariation": 0,
+            "inclinationVariation": 0,
+            "targeting": {
+                "mode": "nearest",
+                "smoothing": true,
+                "trackingSpeed": 2,
+                "switchInterval": 5,
+                "prediction": false,
+                "predictionTime": 0.5
+            },
+            "breathing": {
+                "enabled": false,
+                "amplitude": 0.2,
+                "speed": 0.3
+            },
+            "precession": {
+                "enabled": false,
+                "speed": 2,
+                "axis": "z"
+            },
+            "visuals": {
+                "showOrbit": false,
+                "orbitColor": "#526579",
+                "orbitOpacity": 0.2,
+                "trails": false,
+                "trailLength": 3,
+                "trailOpacity": 0.4,
+                "showDirection": false,
+                "showTarget": false
+            }
+        }
     },
     "optics": {
         "refraction": true,
