@@ -1,6 +1,8 @@
 export default {
     "editor": {
-        "enabled": false
+        "enabled": false,
+        "mode": "simple",
+        "hideInactiveParameters": false
     },
     "simulation": {
         "mode": "assisted",
@@ -27,7 +29,17 @@ export default {
         "customIndex": 1.52,
         "dispersion": 1.5,
         "roughness": 0.06,
-        "opacity": 0.22
+        "opacity": 0.22,
+        "spacing": 1.5,
+        "clearance": 0.15,
+        "collisionPrevention": true,
+        "collisionResponse": "soft",
+        "restitution": 0.65,
+        "friction": 0.15,
+        "linearDamping": 0.05,
+        "initialVelocity": 0.3,
+        "cohesion": 0.1,
+        "boundaryRadius": 15
     },
     "light": {
         "showSource": true,
@@ -52,7 +64,7 @@ export default {
     },
     "view": {
         "perspective": true,
-        "rotationMode": "orbit",
+        "rotationMode": "free",
         "rotationSpeed": 1,
         "damping": true,
         "dampingFactor": 0.08,
@@ -68,19 +80,19 @@ export default {
         "mirrors": false,
         "fog": 0.019,
         "backgroundImage": {
-            "enabled": true,
-            "source": "reflection",
-            "file": "cosmic.png",
+            "enabled": false,
+            "source": "independent",
+            "file": "neon.png",
             "projection": "equirectangular",
             "intensity": 0.5,
             "opacity": 1,
-            "blur": 0,
+            "blur": 0.1,
             "saturation": 1,
             "contrast": 1,
             "rotationX": 0,
             "rotationY": 0,
             "rotationZ": 0,
-            "syncRotation": true,
+            "syncRotation": false,
             "animate": false,
             "animationSpeed": 2,
             "animationAxis": "y",
@@ -89,7 +101,9 @@ export default {
             "refractThroughPrisms": true,
             "affectBloom": false,
             "crossfade": true,
-            "crossfadeDuration": 0.8
+            "crossfadeDuration": 0.8,
+            "blurAlgorithm": "gaussian",
+            "blurResolution": 1024
         }
     },
     "environmentalLighting": {
@@ -278,5 +292,8 @@ export default {
         "refractDust": true,
         "resolutionScale": 0.75,
         "quality": "auto"
+    },
+    "environmentMaps": {
+        "linkImages": true
     }
 };

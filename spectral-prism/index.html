@@ -175,7 +175,7 @@
         import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
         import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
         import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
-        import defaults from './settings.js';
+        import defaults from './settings.js?v=11';
         const { mountSettings } = await import('./settings-editor.js?v=' + Date.now());
         const c = structuredClone(defaults), V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), rand = (a, b) => a + Math.random() * (b - a), axis = () => V(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize();
         const scene = new T.Scene(), renderer = new T.WebGLRenderer({
@@ -329,6 +329,22 @@
                 }`});
         const sky=new T.Mesh(new T.SphereGeometry(60,48,32),bgMaterial);
         sky.frustumCulled=false; sky.renderOrder=-10000; sky.visible=false; scene.add(sky);
+        let blurKey='', blurred=null;
+        function processedBackground(tex,b){
+            if(!tex || !b.blur || b.blurAlgorithm==='none' || b.blurAlgorithm==='legacy' || !tex.image || tex.image.data) return tex;
+            const key=[tex.uuid,b.blur,b.blurResolution].join(':');
+            if(key===blurKey && blurred)return blurred;
+            const w=Math.min(b.blurResolution,tex.image.width), h=Math.max(1,Math.round(w*tex.image.height/tex.image.width));
+            const sigma=b.blur*w*.035, pad=Math.ceil(sigma*4)+2;
+            const source=document.createElement('canvas');source.width=w+2*pad;source.height=h+2*pad;
+            const ctx=source.getContext('2d');
+            for(let x=pad-w;x<source.width;x+=w)ctx.drawImage(tex.image,x,pad,w,h);
+            ctx.drawImage(source,0,pad,source.width,1,0,0,source.width,pad);
+            ctx.drawImage(source,0,pad+h-1,source.width,1,0,pad+h,source.width,pad);
+            const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
+            const dst=canvas.getContext('2d');dst.filter=`blur(${sigma}px)`;dst.drawImage(source,-pad,-pad);
+            blurred?.dispose();blurred=new T.CanvasTexture(canvas);blurred.colorSpace=T.SRGBColorSpace;blurred.wrapS=T.RepeatWrapping;blurKey=key;return blurred;
+        }
         let bgKey='',bgToken=0,bgCurrent=null,bgPrevious=null,bgStart=0,bgRetry=0;
         async function loadBackground(file){
             if(bgKey===file || performance.now()<bgRetry)return;
@@ -346,17 +362,18 @@
         function updateBackground(){
             const b=c.environment.backgroundImage,r=c.environmentalLighting.reflectionEnvironment;
             sky.visible=false; if(!b.enabled)return;
-            const file=b.source==='reflection'?r.file:b.file;
+            const file=b.file;
             if(file)loadBackground(file);
             if(!bgCurrent)return;
-            const u=bgUniforms, sync=b.syncRotation&&b.projection!=='flat', rot=sync?r:b;
+            const u=bgUniforms, rot=b;
             const e=new T.Euler(...[rot.rotationX,rot.rotationY,rot.rotationZ].map(T.MathUtils.degToRad));
             if(rot.animate)e[rot.animationAxis]+=now*T.MathUtils.degToRad(rot.animationSpeed);
             u.rotation.value.setFromMatrix4(new T.Matrix4().makeRotationFromEuler(e));
-            u.mapA.value=bgPrevious||bgCurrent;u.mapB.value=bgCurrent;
+            u.mapA.value=bgPrevious||bgCurrent;u.mapB.value=processedBackground(bgCurrent,b);
             u.blend.value=b.crossfade&&bgPrevious?Math.min(1,(performance.now()-bgStart)/Math.max(1,b.crossfadeDuration*1000)):1;
-            if(u.blend.value===1&&bgPrevious){bgPrevious.dispose();bgPrevious=null;u.mapA.value=bgCurrent;}
+            if(u.blend.value===1&&bgPrevious){bgPrevious.dispose();bgPrevious=null;u.mapA.value=u.mapB.value;}
             for(const k of ['intensity','opacity','blur','saturation','contrast'])u[k].value=b[k];
+            u.blur.value=b.blurAlgorithm==='legacy'?b.blur:0; if(!bgPrevious)u.mapA.value=u.mapB.value;
             u.flatProjection.value=Number(b.projection==='flat');u.vignette.value=b.vignette?b.vignetteStrength:0;
             u.base.value.set(c.environment.background);sky.position.copy(camera.position);sky.visible=true;
         }
@@ -381,7 +398,7 @@
             const mesh=new T.Mesh(g.clone(),m); mesh.renderOrder=0; mesh.visible=false; return mesh;
         }
         function applyReflection(l) {
-            const r=l.reflectionEnvironment, active=l.enabled && r.enabled && r.source!=='none';
+            const r={...l.reflectionEnvironment}; if(c.environmentMaps.linkImages){r.file=c.environment.backgroundImage.file;r.source='image';} const active=l.enabled && r.enabled && r.source!=='none';
             if(active && r.source==='image') loadReflection(r);
             else if(imageKey) { generation++; imageKey=''; imageState='idle'; imageTarget?.dispose(); imageTarget=null; }
             const image=active && r.source==='image' && imageState==='ready';
@@ -626,12 +643,13 @@
                     const a = i * 2.39996;
                     p = V(Math.cos(a) * Math.sqrt(i) * 2.2, Math.sin(a) * Math.sqrt(i) * 1.6, rand(-1.5, 1.5));
                 }
+                p.multiplyScalar(c.prisms.spacing);
                 mesh.position.copy(p);
                 mesh.scale.setScalar(Math.max(.1, c.prisms.size * (1 + rand(-c.prisms.variation, c.prisms.variation))));
                 mesh.rotation.set(Math.PI / 2, 0, i * .7);
                 group.add(mesh);
                 objects.push({
-                    mesh, reflection, edge, edgeGlow, edgeDepth, rim: rimSurface, base: p.clone(), axis: c.prisms.randomAxes ? axis() : V(0, 0, 1), phase: rand(0, 6.28)
+                    mesh, reflection, edge, edgeGlow, edgeDepth, rim: rimSurface, base: p.clone(), home:p.clone(), velocity:axis().multiplyScalar(c.prisms.initialVelocity), spin:V(), radius:(g.computeBoundingSphere(),g.boundingSphere.radius*mesh.scale.x), axis: c.prisms.randomAxes ? axis() : V(0, 0, 1), phase: rand(0, 6.28)
                 });
                 optical.push(mesh);
             }
@@ -922,6 +940,21 @@
             for(const o of objects)o.mesh.material.uniforms.viewport.value.copy(size);
         }
 
+        function separatePrisms(){
+            const p=c.prisms, rigid=p.collisionResponse==='rigid';
+            for(let pass=0;pass<12;pass++){
+                let changed=false;
+                for(let i=0;i<objects.length;i++)for(let j=i+1;j<objects.length;j++){
+                    const a=objects[i],b=objects[j],n=V().subVectors(b.mesh.position,a.mesh.position),d=n.length(),gap=a.radius+b.radius+p.clearance-d;
+                    if(gap<=1e-5)continue;changed=true;if(d>1e-8)n.divideScalar(d);else n.set(1,0,0);
+                    const wa=a===selected?0:1/Math.max(.001,a.radius**3),wb=b===selected?0:1/Math.max(.001,b.radius**3),sum=wa+wb;
+                    if(!sum)continue;
+                    a.mesh.position.addScaledVector(n,-gap*wa/sum);b.mesh.position.addScaledVector(n,gap*wb/sum);
+                    a.base.copy(a.mesh.position);b.base.copy(b.mesh.position);
+                    if(rigid){const rel=V().subVectors(b.velocity,a.velocity),vn=rel.dot(n);if(vn<0){const impulse=-(1+p.restitution)*vn/sum;a.velocity.addScaledVector(n,-impulse*wa);b.velocity.addScaledVector(n,impulse*wb);const tangent=rel.addScaledVector(n,-vn);const friction=tangent.multiplyScalar(p.friction/sum);a.velocity.addScaledVector(friction,wa);b.velocity.addScaledVector(friction,-wb);const torque=V().crossVectors(n,friction);a.spin.addScaledVector(torque,wa/Math.max(.1,a.radius));b.spin.addScaledVector(torque,wb/Math.max(.1,b.radius));}}
+                }if(!changed)break;
+            }
+        }
         function frame(t) {
             requestAnimationFrame(frame);
             const dt = Math.min(.05, (t - last) / 1000);
@@ -946,6 +979,12 @@
             if (orbit.enabled) orbit.update();
             for (const o of objects) {
                 if (o !== selected) {
+                    if(c.prisms.collisionPrevention && c.prisms.collisionResponse==='rigid'){
+                        o.velocity.addScaledVector(V().subVectors(o.home,o.mesh.position),dt*c.prisms.cohesion);
+                        if(o.mesh.position.length()>c.prisms.boundaryRadius)o.velocity.addScaledVector(o.mesh.position.clone().normalize(),-dt*(o.mesh.position.length()-c.prisms.boundaryRadius));
+                        o.velocity.multiplyScalar(Math.exp(-dt*c.prisms.linearDamping));o.mesh.position.addScaledVector(o.velocity,dt);o.base.copy(o.mesh.position);
+                        if(o.spin.lengthSq()>1e-8)o.mesh.rotateOnWorldAxis(o.spin.clone().normalize(),o.spin.length()*dt);
+                    } else {
                     o.mesh.position.copy(o.base);
                     if (c.prisms.drift)
                         o.mesh.position.add(V(Math.sin(now * c.prisms.driftSpeed + o.phase), Math.cos(now * c.prisms.driftSpeed + o.phase), Math.sin(now * c.prisms.driftSpeed * .7 + o.phase)).multiplyScalar(.45));
@@ -953,9 +992,11 @@
                         o.mesh.rotateOnWorldAxis(o.axis, dt * c.simulation.speed * T.MathUtils.degToRad(c.prisms.rotationSpeed));
                     if (c.simulation.mode === 'choreographed')
                         o.mesh.position.applyAxisAngle(V(0, 1, 0), now * .06);
+                    }
                 }
                 o.mesh.material.iridescence = c.effects.iridescence ? 1 : 0;
             }
+            if(c.prisms.collisionPrevention) separatePrisms();
             scene.updateMatrixWorld(true);
             const low = c.simulation.quality === 'low' || c.simulation.quality === 'auto' && matchMedia('(pointer:coarse)').matches;
             const interval = low ? 50 : 25;

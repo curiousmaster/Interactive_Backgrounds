@@ -1,6 +1,6 @@
-import defaults from './settings.js';
+import defaults from './settings.js?v=11';
 const copy = x => JSON.parse(JSON.stringify(x));
-const choices = {
+const choices = { modeEditor:["simple","advanced"], collisionResponse:["soft","rigid"], blurAlgorithm:["gaussian","none","legacy"],
     rotationMode: ["free", "orbit", "locked"], orbitAxis: ["x", "y", "z"],
     source:["procedural","image","none"], fallback:["procedural","none"], animationAxis:["x","y","z"],
     colorMode: ['fixed','spectral','iridescent','material'], axis:['x','y','z'], pattern:['orbit','oscillate'],
@@ -9,7 +9,7 @@ const choices = {
     sourceShape: ['laser', 'spotlight', 'orb', 'panel'],
     mode: ['physical', 'assisted', 'choreographed'], quality: ['auto', 'low', 'high'], shape: ['triangular', 'cube', 'tetrahedron', 'sphere', 'diamond', 'hexagonal', 'mixed'], distribution: ['cluster', 'grid', 'sphere', 'random'], material: ['crown', 'flint', 'quartz', 'diamond', 'custom'], type: ['white', 'mono', 'array', 'point', 'rotating', 'pulsed', 'pointer']
 };
-const ranges = {
+const ranges = { spacing:[.5,3,.05],clearance:[0,2,.05],restitution:[0,1,.05],friction:[0,1,.05],linearDamping:[0,1,.01],initialVelocity:[0,3,.05],cohesion:[0,2,.05],boundaryRadius:[5,40,.5],blurResolution:[256,2048,256],
     thickness:[.5,8,.1], glowIntensity:[0,2,.05], masterIntensity:[0,3,.05], exposure:[.1,3,.05], verticalRotation:[-180,180,1], blur:[0,.5,.01], brightness:[0,10,.1], temperature:[2000,10000,100], spread:[0,180,1], height:[-15,15,.1], speedVariation:[0,2,.05], falloff:[.5,10,.1], resolution:[512,2048,512], softness:[0,8,.1], bias:[-.01,.01,.0001],
     chamfer: [0, .35, .01], sourceSize: [.2, 3, .05],
     speed: [0, 4, .05], wavelengths: [4, 96, 1], maxBounces: [1, 16, 1], maxSegments: [100, 24000, 100], minEnergy: [.001, .1, .001], count: [1, 50, 1], size: [.2, 3, .05], variation: [0, 1, .05], rotationSpeed: [0, 90, 1], driftSpeed: [0, 2, .05], customIndex: [1, 3, .01], dispersion: [0, 5, .05], roughness: [0, 1, .01], opacity: [0, 1, .01], wavelength: [380, 780, 1], intensity: [0, 8, .1], width: [.005, .15, .005], pulseSpeed: [.1, 10, .1], absorption: [0, .5, .005], orbitSpeed: [0, 30, .5], zoom: [.3, 4, .05], tilt: [-80, 80, 1], fog: [0, .1, .001], strength: [0, 4, .05], radius: [0, 1, .01], threshold: [0, 2, .05], haloStrength: [0, 1, .01], dustCount: [0, 5000, 50], impactStrength: [0, 3, .05], trailLength: [.1, 3, .1], trailOpacity: [0, 1, .05]
@@ -165,6 +165,7 @@ export function mountSettings(config, onChange) {
     function apply(data, presetName = '') {
         selectedPreset = presetName;
         Object.assign(config, merge(copy(defaults), data));
+        if(!data.environmentMaps && data.environmentalLighting?.reflectionEnvironment?.file)config.environment.backgroundImage.file=data.environmentalLighting.reflectionEnvironment.file;
         build();
         onChange('*');
     }
@@ -187,6 +188,7 @@ export function mountSettings(config, onChange) {
         clearSearch.setAttribute('aria-label', 'Clear search');
         searchBar.append(search, clearSearch);
         panel.append(searchBar);
+        const mode=document.createElement('select');for(const v of ['simple','advanced'])mode.append(new Option(label(v),v));mode.value=config.editor.mode;mode.onchange=()=>{config.editor.mode=mode.value;filterSettings();};panel.append(mode);
         const preset = document.createElement('select');
         preset.append(new Option('Choose preset', ''));
         Object.keys(orderedPresets).forEach(k => preset.append(new Option(k, k)));
@@ -199,7 +201,10 @@ export function mountSettings(config, onChange) {
         };
         panel.append(preset);
         const sections = [];
-        for (const [group, values] of Object.entries(config)) {
+        const display={...config,environment:{...config.environment},environmentalLighting:{...config.environmentalLighting}};
+        delete display.environment.backgroundImage;delete display.environmentalLighting.reflectionEnvironment;
+        display.environmentMaps={...config.environmentMaps,backgroundImage:config.environment.backgroundImage,reflectionEnvironment:config.environmentalLighting.reflectionEnvironment};
+        for (const [group, values] of Object.entries(display)) {
             const d = document.createElement('details');
             d.open = expanded.get(group) ?? ['simulation', 'prisms', 'bloom'].includes(group);
             d.dataset.group = group;
@@ -216,7 +221,13 @@ export function mountSettings(config, onChange) {
             sections.push(d);
             panel.append(d);
             function addRows(values, parent, path) {
+            if(path[0]==='environmentMaps' && path[1]==='backgroundImage')path=['environment','backgroundImage'];
+            if(path[0]==='environmentMaps' && path[1]==='reflectionEnvironment')path=['environmentalLighting','reflectionEnvironment'];
+            if(path.length===1)values=path[0]==='environmentMaps'?values:config[path[0]];
             for (const [key, value] of Object.entries(values)) {
+                if(path.length===1 && ((path[0]==='environment'&&key==='backgroundImage')||(path[0]==='environmentalLighting'&&key==='reflectionEnvironment')))continue;
+                if(path.includes('backgroundImage')&&['source','syncRotation'].includes(key))continue;
+                if(path.includes('reflectionEnvironment')&&config.environmentMaps.linkImages&&['file','source'].includes(key))continue;
                 if (value && typeof value === 'object') {
                     const sub = document.createElement('details');
                     const heading = document.createElement('summary');
@@ -235,12 +246,13 @@ export function mountSettings(config, onChange) {
                         const preview=document.createElement('img'); preview.style.cssText='width:100%;border-radius:4px;display:none'; preview.alt='Selected environment panorama';
                         const retry=document.createElement('button'); retry.textContent='Retry environment'; retry.onclick=()=>window.retryReflection?.();
                         sub.append(status,preview,retry);
-                        const refresh=()=>{ if(!status.isConnected)return; const st=window.reflectionStatus||{}; status.textContent=`Texture: ${st.state||'idle'} | Active: ${st.active||'none'} | Attempts: ${st.attempts||0}${st.error?' | '+st.error:''}`; const file=config.environmentalLighting.reflectionEnvironment.file; const show=config.environmentalLighting.reflectionEnvironment.showPreview && /\.(webp|png|jpe?g)$/i.test(file); preview.style.display=show?'block':'none'; if(show && preview.dataset.file!==file){preview.dataset.file=file;preview.src='./environments/'+encodeURIComponent(file);} setTimeout(refresh,500); }; refresh();
+                        const refresh=()=>{ if(!status.isConnected)return; const st=window.reflectionStatus||{}; status.textContent=`Texture: ${st.state||'idle'} | Active: ${st.active||'none'} | Attempts: ${st.attempts||0}${st.error?' | '+st.error:''}`; const file=config.environmentMaps.linkImages?config.environment.backgroundImage.file:config.environmentalLighting.reflectionEnvironment.file; const show=config.environmentalLighting.reflectionEnvironment.showPreview && /\.(webp|png|jpe?g)$/i.test(file); preview.style.display=show?'block':'none'; if(show && preview.dataset.file!==file){preview.dataset.file=file;preview.src='./environments/'+encodeURIComponent(file);} setTimeout(refresh,500); }; refresh();
                     }
                     continue;
                 }
                 const row = document.createElement('label');
                 row.className = 'setting';
+                row.dataset.simple=String(['enabled','count','shape','size','spacing','clearance','collisionPrevention','collisionResponse','restitution','material','rotation','rotationSpeed','drift','opacity','speed','type','intensity','width','showSource','refraction','chromatic','perspective','rotationMode','zoom','orbit','orbitSpeed','background','floor','fog','linkImages','file','blur','strength','halo','dust','trails','iridescence','caustics','dragPrisms'].includes(key));
                 row.dataset.search = (path.map(label).join(' ') + ' ' + key + ' ' + label(key)).toLowerCase();
                 const name = document.createElement('span');
                 name.textContent = label(key);
@@ -295,6 +307,8 @@ export function mountSettings(config, onChange) {
                     out.onkeydown = e => { if (e.key === 'Enter') { commit(); out.blur(); } };
                 }
                 input.oninput = () => { const v = input.type === 'checkbox' ? input.checked : typeof value === 'number' ? Number(input.value) : input.value; values[key] = v;
+                    if(key==='linkImages'&&path[0]==='environmentMaps'){config.environmentMaps.linkImages=v;build();onChange('environmentMaps.linkImages');return;}
+                    if(key==='enabled'&&config.editor.hideInactiveParameters)filterSettings();
                     if (path.includes('backgroundImage') && key === 'file' && v) { values.source = 'independent'; build(); onChange([...path,key].join('.')); return; }
                     if (path.includes("reflectionEnvironment") && key === "file" && v) { values.source = "image"; build(); onChange([...path,key].join(".")); return; }
                     if (group === 'environmentalLighting' && key === 'preset' && v !== 'Custom') {
@@ -326,7 +340,7 @@ export function mountSettings(config, onChange) {
             for (const d of sections) {
                 let matches = 0;
                 for (const row of d.querySelectorAll('.setting')) {
-                    row.hidden = !row.dataset.search.includes(q);
+                    row.hidden = !row.dataset.search.includes(q) || (!q && config.editor.mode==='simple' && row.dataset.simple!=='true');
                     if (!row.hidden) matches++;
                 }
                 for (const sub of d.querySelectorAll('details')) {
@@ -373,3 +387,4 @@ export function mountSettings(config, onChange) {
         refresh: build
     };
 }
+
