@@ -2,10 +2,10 @@ import { environmentDefaults } from './settings.js';
 
 export const materials = {
     water: {
-        color: '#b6e4ed',
-        viscosity: 0.035,
-        tension: 0.025,
-        opacity: 0.35
+        color: '#f7fcff',
+        viscosity: 0.012,
+        tension: 0.008,
+        opacity: 0.04
     },
     honey: {
         color: '#eaa52b',
@@ -32,17 +32,17 @@ export const defaults = {
     },
     simulation: {
         speed: 1,
-        maxParticles: 1800,
-        iterations: 3
+        maxParticles: 1000,
+        iterations: 2
     },
     physics: {
         gravity: 9.8,
-        viscosity: 0.035,
-        tension: 0.025
+        viscosity: 0.012,
+        tension: 0.008
     },
     material: {
         preset: 'water',
-        color: '#b6e4ed'
+        color: '#f7fcff'
     },
     view: {
         mode: '3D',
@@ -54,23 +54,25 @@ export const defaults = {
     },
     lighting: {
         enabled: true,
-        map: 'studio.png',
+        map: 'procedural',
         intensity: 1.4,
         rotation: 0,
-        ambient: 0.65,
+        ambient: 0.25,
         key: 2.2,
         fill: 1.1,
         exposure: 1
     },
     rendering: {
-        resolution: 40,
-        roughness: 0.07,
+        resolution: 36,
+        surfaceRate: 24,
+        adaptive: true,
+        roughness: 0.025,
         metalness: 0,
         background: '#080d19',
         glow: 0,
         surface: true,
-        opacity: 0.35,
-        transmission: 0.92,
+        opacity: 0.04,
+        transmission: 1,
         ior: 1.333,
         opticalMode: 'physical',
         reflection: 1,
@@ -92,7 +94,7 @@ export const defaults = {
         glassIOR: 1.5,
         reflection: 1,
         color: '#e5faff',
-        opacity: 0.12,
+        opacity: 0.025,
         transmission: 1,
         metalness: 0,
         renderMode: 'alpha',
@@ -100,7 +102,7 @@ export const defaults = {
         frontWall: true,
         edges: true,
         edgeColor: '#b5dce8',
-        edgeOpacity: 0.35,
+        edgeOpacity: 0.18,
         collisionIterations: 8,
         collisionMargin: 0.105,
         tilt: 0,
@@ -218,6 +220,8 @@ export const schema = [
     range('view.orbitSpeed', 'Orbit speed (degrees/s)', 'View', 0, 30, 1),
     range('view.tilt', 'Tilt', 'View', -60, 60, 1),
     range('view.zoom', 'Zoom', 'View', .5, 3, .05),
+    toggle('rendering.adaptive', 'Adaptive surface quality', 'Rendering'),
+    range('rendering.surfaceRate', 'Surface updates per second', 'Rendering', 10, 60, 2),
     range('rendering.resolution', 'Surface resolution', 'Rendering', 20, 48, 4),
     range('rendering.roughness', 'Roughness', 'Rendering', 0, 1, .05),
     range('rendering.metalness', 'Metalness', 'Rendering', 0, 1, .05),
@@ -322,6 +326,12 @@ export function resolveSettings(id, overrides = {}) {
     const config = merge(defaults, environmentDefaults[id]);
     const selected = overrides.material?.preset ?? config.material.preset;
     const material = materials[selected] ?? materials.water;
-    config.rendering.opacity = environmentDefaults[id].rendering?.opacity ?? material.opacity;
+    config.material.color = material.color;
+    config.physics.viscosity = material.viscosity;
+    config.physics.tension = material.tension;
+    config.rendering.opacity = material.opacity;
+    config.rendering.metalness = selected === 'mercury' ? 1 : 0;
+    config.rendering.transmission = selected === 'mercury' || selected === 'ink' ? 0 : 1;
+    config.rendering = merge(config.rendering, environmentDefaults[id].rendering ?? {});
     return merge(config, overrides);
 }

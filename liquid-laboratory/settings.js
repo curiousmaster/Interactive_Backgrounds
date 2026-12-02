@@ -9,8 +9,8 @@ export const environmentDefaults = {
         },
         emitter: {
             enabled: true,
-            rate: 90,
-            radius: 0.4,
+            rate: 55,
+            radius: 0.65,
             sway: true
         },
         obstacles: {

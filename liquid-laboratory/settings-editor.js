@@ -67,6 +67,23 @@ export function mountSettingsEditor(lab) {
                 padding: 8px 0;
             }
     
+            details details {
+                margin-left: 12px;
+                padding-left: 10px;
+                border-left: 1px solid #53627a;
+                border-bottom: 0;
+            }
+
+            .search-row {
+                display: flex;
+                gap: 5px;
+            }
+
+            .search-row input {
+                min-width: 0;
+                flex: 1;
+            }
+
             summary {
                 cursor: pointer;
                 font-weight: 600;
@@ -114,7 +131,14 @@ export function mountSettingsEditor(lab) {
             <select id="preset" aria-label="Environment preset"></select>
             <p id="desc">
         </p>
-        <input id="search" type="text" placeholder="Search settings" aria-label="Search settings">
+        <div class="search-row">
+            <input id="search" type="text" placeholder="Search settings" aria-label="Search settings">
+            <button id="clear-search" aria-label="Clear search" title="Clear search">×</button>
+        </div>
+        <div class="actions">
+            <button id="fold-all">Fold all</button>
+            <button id="expand-all">Expand all</button>
+        </div>
         <div id="sections">
         </div>
         <div class="actions">
@@ -142,15 +166,19 @@ export function mountSettingsEditor(lab) {
         o.textContent = e.name;
         $('env').append(o);
     }
+    let searching = false;
     function build() {
-        for (const d of $('sections').querySelectorAll('details')) {
-            if (d.open) {
-                opened.add(d.dataset.name);
-            }
-            else {
-                opened.delete(d.dataset.name);
+        if (!searching) {
+            for (const d of $('sections').querySelectorAll('details')) {
+                if (d.open) {
+                    opened.add(d.dataset.name);
+                }
+                else {
+                    opened.delete(d.dataset.name);
+                }
             }
         }
+        searching = Boolean($('search').value);
         controls.clear();
         $('sections').replaceChildren();
         $('env').value = lab.environment.id;
@@ -250,6 +278,28 @@ export function mountSettingsEditor(lab) {
         $('hide').textContent = panel.hidden ? 'Show' : 'Hide';
     };
     $('search').oninput = build;
+    $('clear-search').onclick = () => {
+        $('search').value = '';
+        build();
+        $('search').focus();
+    };
+    function setAllSections(expanded) {
+        for (const section of $('sections').querySelectorAll('details')) {
+            section.open = expanded;
+            if (expanded) {
+                opened.add(section.dataset.name);
+            }
+            else {
+                opened.delete(section.dataset.name);
+            }
+        }
+    }
+    $('fold-all').onclick = () => {
+        setAllSections(false);
+    };
+    $('expand-all').onclick = () => {
+        setAllSections(true);
+    };
     $('preset').onchange = () => {
         const id = $('preset').value;
         if (id) {

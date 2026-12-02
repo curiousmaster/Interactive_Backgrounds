@@ -20,31 +20,40 @@ const clamp = (v, a, b) => {
 class SpatialGrid {
     constructor() {
         this.cells = new Map();
+        this.pool = [];
+        this.neighbors = [];
     }
     build(ps) {
+        for (const cell of this.cells.values()) {
+            cell.length = 0;
+            this.pool.push(cell);
+        }
         this.cells.clear();
         for (const p of ps) {
             const k = this.key(Math.floor(p.x / H), Math.floor(p.y / H), Math.floor(p.z / H));
             if (!this.cells.has(k)) {
-                this.cells.set(k, []);
+                this.cells.set(k, this.pool.pop() ?? []);
             }
             this.cells.get(k).push(p);
         }
     }
     key(x, y, z) {
-        return `${x},${y},${z}`;
+        return x + y * 65536 + z * 4294967296;
     }
     near(p) {
         const x = Math.floor(p.x / H);
         const y = Math.floor(p.y / H);
         const z = Math.floor(p.z / H);
-        const out = [];
+        const out = this.neighbors;
+        out.length = 0;
         for (let i = -1; i <= 1; i++) {
             for (let j = -1; j <= 1; j++) {
                 for (let k = -1; k <= 1; k++) {
                     const cell = this.cells.get(this.key(x + i, y + j, z + k));
                     if (cell) {
-                        out.push(...cell);
+                        for (const particle of cell) {
+                            out.push(particle);
+                        }
                     }
                 }
             }
@@ -178,6 +187,8 @@ export class Simulator extends EventTarget {
             this.config.physics.viscosity = m.viscosity;
             this.config.physics.tension = m.tension;
             this.config.rendering.opacity = m.opacity;
+            this.config.rendering.metalness = value === 'mercury' ? 1 : 0;
+            this.config.rendering.transmission = value === 'mercury' || value === 'ink' ? 0 : 1;
         }
         if (s.update === 'reset') {
             this.reset();
@@ -343,11 +354,11 @@ export class Simulator extends EventTarget {
             });
         }
         const a = this.particles;
+        const tilt = THREE.MathUtils.degToRad(c.chamber.tilt + c.chamber.rocking * Math.sin(this.time * c.chamber.rockingSpeed * Math.PI * 2));
         for (const p of a) {
             p.ox = p.x;
             p.oy = p.y;
             p.oz = p.z;
-            const tilt = THREE.MathUtils.degToRad(c.chamber.tilt + c.chamber.rocking * Math.sin(this.time * c.chamber.rockingSpeed * Math.PI * 2));
             p.vx += Math.sin(tilt) * c.physics.gravity * dt;
             p.vy -= Math.cos(tilt) * c.physics.gravity * dt;
             if (m) {
@@ -647,11 +658,11 @@ export class Simulator extends EventTarget {
             if (!this.paused) {
                 this.acc += elapsed * this.config.simulation.speed;
                 let n = 0;
-                while (this.acc >= DT && n++ < 4) {
+                while (this.acc >= DT && n++ < 2) {
                     this.step(DT);
                     this.acc -= DT;
                 }
-                if (n >= 4) {
+                if (n >= 2) {
                     this.acc = 0;
                 }
             }
@@ -836,6 +847,16 @@ class WebGLView {
         const height = lab.height;
         lab.chamber.build(this.group);
         this.clipPlanes = [];
+        if (['square', 'rectangle'].includes(lab.config.chamber.type)) {
+            this.clipPlanes = [
+                new THREE.Plane(new THREE.Vector3(1, 0, 0), width / 2),
+                new THREE.Plane(new THREE.Vector3(-1, 0, 0), width / 2),
+                new THREE.Plane(new THREE.Vector3(0, 1, 0), height / 2),
+                new THREE.Plane(new THREE.Vector3(0, -1, 0), height / 2),
+                new THREE.Plane(new THREE.Vector3(0, 0, 1), depth / 2),
+                new THREE.Plane(new THREE.Vector3(0, 0, -1), depth / 2)
+            ];
+        }
         for (const obstacle of lab.obstacles) {
             const mesh = new THREE.Mesh(
                 new THREE.SphereGeometry(obstacle.r, 24, 16),
@@ -853,6 +874,9 @@ class WebGLView {
         this.group.add(this.drops);
         this.surface = null;
         this.resolution = 0;
+        this.surfaceTime = -Infinity;
+        this.mask = null;
+        this.surfaceCost = 0;
         this.angle = Math.PI / 4;
         this.target.set(0, 0, 0);
     }
@@ -926,7 +950,16 @@ class WebGLView {
     }
 
     updateSurface(lab) {
-        const resolution = Math.round(lab.config.rendering.resolution);
+        const now = performance.now();
+        const settings = lab.config.rendering;
+        const interval = 1000 / settings.surfaceRate;
+        if (this.surface && now - this.surfaceTime < Math.max(interval, settings.adaptive ? this.surfaceCost * 3 : 0)) {
+            this.updateMaterial(this.surface.material, lab);
+            this.surface.visible = true;
+            return;
+        }
+        this.surfaceTime = now;
+        const resolution = Math.round(settings.resolution);
         if (!this.surface || resolution !== this.resolution) {
             if (this.surface) {
                 this.group.remove(this.surface);
@@ -943,11 +976,12 @@ class WebGLView {
             this.surface.frustumCulled = false;
             this.group.add(this.surface);
             this.resolution = resolution;
+            this.mask = null;
         }
         const size = Math.max(lab.width, lab.height, lab.depth) + 2;
         this.surface.scale.setScalar(size / 2);
         this.surface.reset();
-        const strength = 80 * Math.pow(0.85 / size, 2);
+        const strength = 80 * Math.pow(0.43 / size, 2);
         for (const particle of lab.particles) {
             this.surface.addBall(
                 particle.x / size + 0.5,
@@ -959,20 +993,26 @@ class WebGLView {
         }
         // Keep the scalar field inside the same inner bounds as the solver.
         const field = this.surface.field;
-        for (let z = 0; z < resolution; z++) {
-            for (let y = 0; y < resolution; y++) {
-                for (let x = 0; x < resolution; x++) {
-                    const wx = (x / resolution - 0.5) * size;
-                    const wy = (y / resolution - 0.5) * size;
-                    const wz = (z / resolution - 0.5) * size;
-                    if (lab.chamber.distance(wx, wy, lab.config.view.mode === '2D' ? 0 : wz) > 0 ||
-                        (lab.config.view.mode === '2D' && Math.abs(wz) > 0.3)) {
-                        field[x + y * resolution + z * resolution * resolution] = 0;
+        if (!this.mask) {
+            this.mask = [];
+            for (let z = 0; z < resolution; z++) {
+                for (let y = 0; y < resolution; y++) {
+                    for (let x = 0; x < resolution; x++) {
+                        const wx = (x / resolution - 0.5) * size;
+                        const wy = (y / resolution - 0.5) * size;
+                        const wz = (z / resolution - 0.5) * size;
+                        if (lab.chamber.distance(wx, wy, wz) > 0) {
+                            this.mask.push(x + y * resolution + z * resolution * resolution);
+                        }
                     }
                 }
             }
         }
+        for (const index of this.mask) {
+            field[index] = 0;
+        }
         this.surface.update();
+        this.surfaceCost = this.surfaceCost * 0.8 + (performance.now() - now) * 0.2;
         this.updateMaterial(this.surface.material, lab);
         this.surface.visible = true;
     }
@@ -991,7 +1031,7 @@ class WebGLView {
         else if (this.surface) {
             this.surface.visible = false;
         }
-        {
+        if (!surfaceMode) {
             this.drops.count = Math.min(lab.particles.length, 3000);
             for (let i = 0; i < this.drops.count; i++) {
                 const particle = lab.particles[i];
@@ -1008,7 +1048,10 @@ class WebGLView {
             }
         }
         this.renderer.render(this.scene, this.camera);
-        this.hud.textContent = `${lab.config.view.mode} · ${lab.particles.length} particles · ${Math.round(lab.fps || 0)} FPS`;
+        if (performance.now() - (this.hudTime ?? 0) > 250) {
+            this.hudTime = performance.now();
+            this.hud.textContent = `${lab.config.view.mode} · ${lab.particles.length} particles · ${Math.round(lab.fps || 0)} FPS`;
+        }
     }
 
     pick(event, lab) {

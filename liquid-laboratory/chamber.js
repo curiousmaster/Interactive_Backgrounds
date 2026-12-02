@@ -78,6 +78,15 @@ export class Chamber {
         if (this.planar) {
             p.z = 0;
         }
+        if (this.config.type === 'square' || this.config.type === 'rectangle') {
+            const x = Math.max(0, this.width / 2 - margin);
+            const y = Math.max(0, this.height / 2 - margin);
+            const z = Math.max(0, this.depth / 2 - margin);
+            p.x = Math.max(-x, Math.min(x, p.x));
+            p.y = Math.max(-y, Math.min(y, p.y));
+            p.z = this.planar ? 0 : Math.max(-z, Math.min(z, p.z));
+            return;
+        }
         for (let i = 0; i < this.config.collisionIterations; i++) {
             const d = this.distance(p.x, p.y, p.z) + margin;
             if (d <= 0) {
