@@ -27,6 +27,15 @@ export const materials = {
     }
 };
 export const defaults = {
+    pool: {
+        resolution: '256',
+        fill: 0.45,
+        waveSpeed: 2,
+        damping: 0.995,
+        rain: 0.3,
+        caustics: 1,
+        waves: 0
+    },
     editor: {
         enabled: true
     },
@@ -177,6 +186,13 @@ const chamberFields = [
     return { ...field, section: 'Chamber', capability: 'chamber', update: field.subsection === 'Movement' ? 'live' : 'reset' };
 });
 export const schema = [
+    { path: 'pool.resolution', label: 'GPU grid', section: 'Waves', type: 'select', options: ['128', '256', '512'], capability: 'heightfield', update: 'reset' },
+    range('pool.fill', 'Water level', 'Waves', 0.15, 0.8, 0.01, 'heightfield', 'reset'),
+    range('pool.waveSpeed', 'Wave speed', 'Waves', 0.2, 4, 0.1, 'heightfield'),
+    range('pool.damping', 'Wave damping', 'Waves', 0.95, 1, 0.001, 'heightfield'),
+    range('pool.rain', 'Rain drops / second', 'Waves', 0, 15, 0.1, 'heightfield'),
+    range('pool.waves', 'Wave generator', 'Waves', 0, 1, 0.01, 'heightfield'),
+    range('pool.caustics', 'Caustic intensity', 'Waves', 0, 2, 0.05, 'heightfield'),
     ...chamberFields,
     toggle('lighting.enabled', 'Environment mapping', 'Environmental Lighting'),
     {

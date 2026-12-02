@@ -1,12 +1,19 @@
 {
     "version": 1,
-    "default": "sandbox",
+    "default": "water-pool",
     "simulations": [
         {
             "id": "sandbox",
             "name": "Liquid Sandbox",
             "file": "simulations/sandbox.js",
             "description": "Interactive free-surface liquid in a chamber.",
+            "enabled": true
+        },
+        {
+            "id": "water-pool",
+            "name": "Water Pool",
+            "file": "simulations/water-pool.js",
+            "description": "GPU wave simulation with custom water optics.",
             "enabled": true
         }
     ]

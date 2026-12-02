@@ -1,4 +1,22 @@
 export const environmentDefaults = {
+    'water-pool': {
+        chamber: {
+            type: 'square',
+            width: 8,
+            height: 4,
+            opacity: 0.04,
+            renderMode: 'alpha'
+        },
+        view: {
+            mode: '3D',
+            orbit: false,
+            tilt: 42
+        },
+        interaction: {
+            radius: 0.65,
+            strength: 8
+        }
+    },
     sandbox: {
         chamber: {
             width: 8,
@@ -21,6 +39,37 @@ export const environmentDefaults = {
 };
 
 export const environmentPresets = {
+    'water-pool': {
+        clear: {
+            name: 'Crystal Clear',
+            settings: {}
+        },
+        rain: {
+            name: 'Rainstorm',
+            settings: {
+                pool: { rain: 8 }
+            }
+        },
+        waves: {
+            name: 'Wave Laboratory',
+            settings: {
+                pool: { waves: 0.7, rain: 0 }
+            }
+        },
+        still: {
+            name: 'Still Water',
+            settings: {
+                pool: { rain: 0, waves: 0 }
+            }
+        },
+        mercury: {
+            name: 'Liquid Mercury',
+            settings: {
+                material: { preset: 'mercury' },
+                pool: { caustics: 0 }
+            }
+        }
+    },
     sandbox: {
         classic: {
             name: 'Classic Water',
