@@ -239,6 +239,24 @@ export const backgrounds = [
             "and shifting pockets of color.",
     },
     {
+        name: "Liquid Laboratory",
+        folder: "liquid-laboratory",
+        tags: [
+            "physics",
+            "fluid",
+            "simulation",
+            "interactive",
+            "experimental"
+        ],
+        description:
+            "An extensible liquid simulation laboratory featuring multiple " +
+            "environments powered by a shared fluid physics engine. " +
+            "Experiment with gravity, viscosity, surface tension, materials, " +
+            "emitters and obstacles. Interact with flowing liquids using " +
+            "your mouse or touchscreen, and customize each simulation " +
+            "through a dynamic environment-specific settings editor.",
+    },
+    {
         name: "Living Atlas",
         folder: "living-atlas",
         tags: ["interactive", "nature", "particles"],

@@ -1,0 +1,13 @@
+{
+    "version": 1,
+    "default": "sandbox",
+    "simulations": [
+        {
+            "id": "sandbox",
+            "name": "Liquid Sandbox",
+            "file": "simulations/sandbox.js",
+            "description": "Interactive free-surface liquid in a chamber.",
+            "enabled": true
+        }
+    ]
+}
