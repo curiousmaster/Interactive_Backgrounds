@@ -5,6 +5,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { correctEnvironmentTexture } from './environment-texture.js?v=20261202-seam';
 import { PoolRenderer } from './heightfield-renderer.js';
 
 const R = 0.105;
@@ -32,6 +33,8 @@ export class WebGLView {
         this.lightingRoot = new URL('../../environments/', import.meta.url);
         this.lightingToken = 0;
         this.requestedMap = null;
+        this.pendingLightingKey = null;
+        this.lightingTimer = null;
         this.loadedMap = null;
         this.backgroundTexture = null;
         this.lightingError = '';
@@ -97,8 +100,8 @@ export class WebGLView {
         }
     }
 
-    async selectLightingMap(file) {
-        this.requestedMap = file;
+    async selectLightingMap(file, correction, key) {
+        this.requestedMap = key;
         const token = ++this.lightingToken;
         if (file === 'procedural' || !this.lightingMaps.some(entry => {
             return entry.file === file;
@@ -120,6 +123,16 @@ export class WebGLView {
             }
             texture.colorSpace = THREE.SRGBColorSpace;
             texture.mapping = THREE.EquirectangularReflectionMapping;
+            try {
+                const corrected = correctEnvironmentTexture(texture, correction);
+                if (corrected !== texture) {
+                    texture.dispose();
+                    texture = corrected;
+                }
+            }
+            catch (error) {
+                console.warn('Panorama correction unavailable:', error);
+            }
             generator = new THREE.PMREMGenerator(this.renderer);
             const target = generator.fromEquirectangular(texture);
             this.loadedMap?.dispose();
@@ -149,8 +162,17 @@ export class WebGLView {
 
     updateLighting(lab) {
         const lighting = lab.config.lighting;
-        if (lighting.map !== this.requestedMap) {
-            void this.selectLightingMap(lighting.map);
+        const correction = lighting.seamCorrection;
+        const key = JSON.stringify([lighting.map, correction]);
+        if (key !== this.pendingLightingKey) {
+            this.pendingLightingKey = key;
+            this.lightingToken++;
+            clearTimeout(this.lightingTimer);
+            const file = lighting.map;
+            const snapshot = { ...correction };
+            this.lightingTimer = setTimeout(() => {
+                void this.selectLightingMap(file, snapshot, key);
+            }, 180);
         }
         this.scene.environment = lighting.enabled
             ? (this.loadedMap ?? this.environmentMap).texture
@@ -487,6 +509,7 @@ export class WebGLView {
         this.poolView?.dispose();
         this.clearGroup();
         this.lightingToken++;
+        clearTimeout(this.lightingTimer);
         this.loadedMap?.dispose();
         this.backgroundTexture?.dispose();
         this.environmentMap.dispose();

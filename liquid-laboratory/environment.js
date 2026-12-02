@@ -107,6 +107,12 @@ export const defaults = {
         key: 2.2,
         fill: 1.1,
         exposure: 1,
+        seamCorrection: {
+            enabled: true,
+            blendWidth: 0.03,
+            strength: 1,
+            borderRemoval: 0
+        },
         caustics: {
             enabled: true,
             resolution: '512',
@@ -286,6 +292,10 @@ export const schema = [
     { ...range('lighting.caustics.softness', 'Softness', 'Environmental Lighting', 0, 1, 0.05, 'heightfield'), subsection: 'Caustics' },
     { ...range('lighting.caustics.rate', 'Updates per second', 'Environmental Lighting', 10, 60, 5, 'heightfield'), subsection: 'Caustics' },
     { ...range('lighting.caustics.attenuation', 'Depth attenuation', 'Environmental Lighting', 0, 2, 0.05, 'heightfield'), subsection: 'Caustics' },
+    { ...toggle('lighting.seamCorrection.enabled', 'Automatic seam correction', 'Environmental Lighting'), subsection: 'Seam Correction' },
+    { ...range('lighting.seamCorrection.blendWidth', 'Blend width (fraction)', 'Environmental Lighting', 0.005, 0.1, 0.005), subsection: 'Seam Correction' },
+    { ...range('lighting.seamCorrection.strength', 'Blend strength', 'Environmental Lighting', 0, 1, 0.05), subsection: 'Seam Correction' },
+    { ...range('lighting.seamCorrection.borderRemoval', 'Border removal (px)', 'Environmental Lighting', 0, 32, 1), subsection: 'Seam Correction' },
     toggle('lighting.enabled', 'Environment mapping', 'Environmental Lighting'),
     {
         path: 'lighting.map',

@@ -1,7 +1,7 @@
 import { SpatialGrid, stepParticles } from './physics/particle.js';
 import { Heightfield } from './physics/heightfield.js';
 import { MagneticField } from './physics/magnetic-field.js';
-import { WebGLView } from './rendering/renderer.js';
+import { WebGLView } from './rendering/renderer.js?v=20261202-seam';
 import { Chamber } from './chamber.js';
 import * as THREE from 'three';
 import { environmentPresets } from './settings.js';
@@ -12,7 +12,7 @@ import {
     get,
     set,
     resolveSettings
-} from './environment.js';
+} from './environment.js?v=20261202-seam';
 const H = .42;
 const R = .105;
 const DT = 1 / 60;

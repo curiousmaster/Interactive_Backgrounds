@@ -1,4 +1,4 @@
-import { get, resolveSettings } from './environment.js';
+import { get, resolveSettings } from './environment.js?v=20261202-seam';
 const settingHelp = {
     "magnetic.organic": "Distorts the regular spike lattice to create less uniform, more organic peaks.",
     "magnetic.shadows": "Darkens surfaces obstructed by nearby peaks. Higher values strengthen approximate self-shadowing and require GPU sampling.",
@@ -74,6 +74,10 @@ const settingHelp = {
     "lighting.caustics.softness": "Controls filtering of the projected light patterns.",
     "lighting.caustics.rate": "Sets the target caustic updates per second; higher rates cost more GPU time.",
     "lighting.caustics.attenuation": "Controls how much projected light weakens with liquid depth.",
+    "lighting.seamCorrection.enabled": "Blends the horizontal panorama edges before generating background and reflection textures. Disable for an already seamless image.",
+    "lighting.seamCorrection.blendWidth": "Fraction of image width blended on each edge. 0.03 means 3 percent. Larger values soften broader mismatches but may distort scenery.",
+    "lighting.seamCorrection.strength": "Controls edge matching. At 1 the outermost RGB pixels match; at 0 no blending is applied.",
+    "lighting.seamCorrection.borderRemoval": "Removes this many pixels from each horizontal edge before blending. Useful for narrow colored borders.",
     "lighting.enabled": "Enables environmental illumination and reflections.",
     "lighting.map": "Selects the procedural studio or an available shared environment image.",
     "lighting.showBackground": "Displays the environment image behind the scene independently of its use for lighting.",
@@ -150,6 +154,7 @@ const sectionHelp = {
     "Collision Physics": "Particle containment constraints.",
     "Movement": "Gravity tilt and rocking.",
     "Optical Effects": "Glass transmission, reflections and absorption.",
+    "Seam Correction": "Repairs horizontal panorama discontinuities for the background and reflections. Changes rebuild the environment map after a short delay.",
     "Caustics": "Projected refracted light patterns and quality.",
     "Surface": "Magnetic surface deformation and volume compensation.",
     "Optics": "Magnetic surface lighting and glass effects.",
