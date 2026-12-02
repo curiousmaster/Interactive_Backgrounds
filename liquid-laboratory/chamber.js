@@ -120,6 +120,8 @@ export class Chamber {
             roughness: c.glassRoughness,
             metalness: c.metalness,
             ior: c.glassIOR,
+            thickness: c.glassThickness,
+            envMapIntensity: c.reflection,
             transmission: c.renderMode === 'transmission' ? c.transmission : 0,
             transparent: c.renderMode !== 'transmission' || c.opacity < 1,
             opacity: c.renderMode === 'transmission' ? 1 : c.opacity,
@@ -128,6 +130,7 @@ export class Chamber {
         });
         const add = (geometry, x = 0, y = 0, z = 0) => {
             const mesh = new THREE.Mesh(geometry, material.clone());
+            mesh.userData.chamberGlass = true;
             mesh.position.set(x, y, z);
             mesh.renderOrder = 10;
             group.add(mesh);

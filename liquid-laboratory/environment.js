@@ -52,6 +52,16 @@ export const defaults = {
         tilt: 32,
         zoom: 1
     },
+    lighting: {
+        enabled: true,
+        map: 'studio.png',
+        intensity: 1.4,
+        rotation: 0,
+        ambient: 0.65,
+        key: 2.2,
+        fill: 1.1,
+        exposure: 1
+    },
     rendering: {
         resolution: 40,
         roughness: 0.07,
@@ -61,7 +71,11 @@ export const defaults = {
         surface: true,
         opacity: 0.35,
         transmission: 0.92,
-        ior: 1.333
+        ior: 1.333,
+        opticalMode: 'physical',
+        reflection: 1,
+        thickness: 0.65,
+        absorptionDistance: 8
     },
     chamber: {
         type: 'square',
@@ -76,6 +90,7 @@ export const defaults = {
         bottomThickness: 0.3,
         glassRoughness: 0.035,
         glassIOR: 1.5,
+        reflection: 1,
         color: '#e5faff',
         opacity: 0.12,
         transmission: 1,
@@ -161,6 +176,35 @@ const chamberFields = [
 });
 export const schema = [
     ...chamberFields,
+    toggle('lighting.enabled', 'Environment mapping', 'Environmental Lighting'),
+    {
+        path: 'lighting.map',
+        label: 'Environment map',
+        section: 'Environmental Lighting',
+        type: 'select',
+        options: ['procedural']
+    },
+    range('lighting.intensity', 'Environment intensity', 'Environmental Lighting', 0, 4, 0.05),
+    range('lighting.rotation', 'Environment rotation', 'Environmental Lighting', -180, 180, 1),
+    range('lighting.ambient', 'Ambient light', 'Environmental Lighting', 0, 4, 0.05),
+    range('lighting.key', 'Key light', 'Environmental Lighting', 0, 8, 0.05),
+    range('lighting.fill', 'Fill light', 'Environmental Lighting', 0, 8, 0.05),
+    range('lighting.exposure', 'Exposure', 'Environmental Lighting', 0.1, 3, 0.05),
+    {
+        path: 'rendering.opticalMode',
+        label: 'Liquid optics',
+        section: 'Rendering',
+        type: 'select',
+        options: ['physical', 'alpha']
+    },
+    range('rendering.reflection', 'Liquid reflections', 'Rendering', 0, 3, 0.05),
+    range('rendering.thickness', 'Optical thickness', 'Rendering', 0, 4, 0.05),
+    range('rendering.absorptionDistance', 'Absorption distance', 'Rendering', 0.1, 30, 0.1),
+    {
+        ...range('chamber.reflection', 'Glass reflections', 'Chamber', 0, 3, 0.05),
+        subsection: 'Optical Effects',
+        capability: 'chamber'
+    },
     {
         path: 'view.mode',
         label: 'Simulation dimensions',

@@ -89,6 +89,7 @@ export class Simulator extends EventTarget {
         this.entries = this.manifest.simulations.filter(e => {
             return e.enabled;
         });
+        await this.graphics.loadLightingManifest();
         const q = new URLSearchParams(location.search);
         await this.loadEnvironment(q.get('environment') || this.manifest.default);
         if (q.get('editor') === 'false') {
@@ -118,12 +119,30 @@ export class Simulator extends EventTarget {
         }
         this.environment = mod;
         this.config = resolveSettings(id, this.saved[id]);
+        if (!this.graphics.lightingMaps.some(entry => {
+            return entry.file === this.config.lighting.map;
+        })) {
+            this.config.lighting.map = 'procedural';
+        }
         this.reset();
         this.dispatchEvent(new Event('environment'));
     }
     visibleSchema() {
         return schema.filter(s => {
             return (!s.capability || this.environment.capabilities.includes(s.capability)) && (!s.shapes || s.shapes.includes(this.config.chamber.type));
+        }).map(field => {
+            if (field.path === 'lighting.map') {
+                return {
+                    ...field,
+                    options: this.graphics.lightingMaps.map(entry => {
+                        return entry.file;
+                    }),
+                    labels: Object.fromEntries(this.graphics.lightingMaps.map(entry => {
+                        return [entry.file, entry.name];
+                    }))
+                };
+            }
+            return field;
         });
     }
     change(path, value) {
@@ -672,14 +691,23 @@ class WebGLView {
         this.scene.environment = this.environmentMap.texture;
         room.dispose();
         pmrem.dispose();
+        this.lightingMaps = [{ name: 'Procedural studio', file: 'procedural' }];
+        this.lightingRoot = new URL('../environments/', import.meta.url);
+        this.lightingToken = 0;
+        this.requestedMap = null;
+        this.loadedMap = null;
+        this.lightingError = '';
         this.perspective = new THREE.PerspectiveCamera(42, 1, 0.1, 200);
         this.orthographic = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
         this.camera = this.perspective;
-        this.scene.add(new THREE.HemisphereLight(0xdcecff, 0x38435b, 2));
+        this.ambientLight = new THREE.HemisphereLight(0xdcecff, 0x38435b, 2);
+        this.scene.add(this.ambientLight);
+        this.directLights = [];
         for (const [x, y, z, intensity] of [[-8, 12, 10, 4], [8, 4, -10, 3]]) {
             const light = new THREE.DirectionalLight(0xffffff, intensity);
             light.position.set(x, y, z);
             this.scene.add(light);
+            this.directLights.push(light);
         }
         this.group = new THREE.Group();
         this.scene.add(this.group);
@@ -700,6 +728,96 @@ class WebGLView {
             pointerEvents: 'none'
         });
         document.body.append(this.hud);
+    }
+
+    async loadLightingManifest() {
+        try {
+            const response = await fetch(new URL('environments.json', this.lightingRoot));
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}`);
+            }
+            const manifest = await response.json();
+            const entries = Array.isArray(manifest) ? manifest : manifest.environments;
+            if (!Array.isArray(entries)) {
+                throw new Error('Invalid environment manifest');
+            }
+            for (const entry of entries) {
+                if (typeof entry.name !== 'string' || typeof entry.file !== 'string' ||
+                    !/^[a-z0-9_.-]+\.(png|jpe?g|webp)$/i.test(entry.file)) {
+                    continue;
+                }
+                if (!this.lightingMaps.some(item => {
+                    return item.file === entry.file;
+                })) {
+                    this.lightingMaps.push({ name: entry.name, file: entry.file });
+                }
+            }
+        }
+        catch (error) {
+            this.lightingError = `Environment manifest: ${error.message}`;
+            console.warn(this.lightingError);
+        }
+    }
+
+    async selectLightingMap(file) {
+        this.requestedMap = file;
+        const token = ++this.lightingToken;
+        if (file === 'procedural' || !this.lightingMaps.some(entry => {
+            return entry.file === file;
+        })) {
+            this.scene.environment = this.environmentMap.texture;
+            this.loadedMap?.dispose();
+            this.loadedMap = null;
+            return;
+        }
+        let texture;
+        let generator;
+        try {
+            texture = await new THREE.TextureLoader().loadAsync(new URL(file, this.lightingRoot).href);
+            if (token !== this.lightingToken) {
+                return;
+            }
+            texture.colorSpace = THREE.SRGBColorSpace;
+            texture.mapping = THREE.EquirectangularReflectionMapping;
+            generator = new THREE.PMREMGenerator(this.renderer);
+            const target = generator.fromEquirectangular(texture);
+            this.loadedMap?.dispose();
+            this.loadedMap = target;
+            this.lightingError = '';
+        }
+        catch (error) {
+            if (token === this.lightingToken) {
+                this.loadedMap?.dispose();
+                this.loadedMap = null;
+                this.lightingError = `Environment map: ${error.message}`;
+                console.warn(this.lightingError);
+            }
+        }
+        finally {
+            texture?.dispose();
+            generator?.dispose();
+        }
+    }
+
+    updateLighting(lab) {
+        const lighting = lab.config.lighting;
+        if (lighting.map !== this.requestedMap) {
+            void this.selectLightingMap(lighting.map);
+        }
+        this.scene.environment = lighting.enabled
+            ? (this.loadedMap ?? this.environmentMap).texture
+            : null;
+        this.scene.environmentIntensity = lighting.intensity;
+        this.scene.environmentRotation.y = THREE.MathUtils.degToRad(lighting.rotation);
+        this.ambientLight.intensity = lighting.ambient;
+        this.directLights[0].intensity = lighting.key;
+        this.directLights[1].intensity = lighting.fill;
+        this.renderer.toneMappingExposure = lighting.exposure;
+        for (const object of this.group.children) {
+            if (object.userData.chamberGlass) {
+                object.material.envMapIntensity = lab.config.chamber.reflection;
+            }
+        }
     }
 
     clearGroup() {
@@ -786,13 +904,20 @@ class WebGLView {
         material.emissiveIntensity = config.rendering.glow * 0.22;
         material.roughness = config.rendering.roughness;
         material.metalness = config.rendering.metalness;
-        material.opacity = config.rendering.opacity;
-        // Alpha blending is used below full opacity to avoid the transmission pass overriding alpha.
-        material.transmission = config.view.mode === '2D' || material.opacity < 1 ? 0 : config.rendering.transmission * (1 - material.metalness);
-        material.ior = config.rendering.ior;
-        material.thickness = 0.35;
-        const transparent = material.opacity < 1;
-        if (material.transparent !== transparent) {
+        const optics = config.rendering;
+        const physical = config.view.mode === '3D' && optics.opticalMode === 'physical' &&
+            optics.transmission > 0 && optics.metalness < 1 && optics.opacity > 0;
+        const transmission = physical ? optics.transmission * (1 - optics.metalness) * (1 - optics.opacity) : 0;
+        const transparent = !physical && optics.opacity < 1;
+        const previousTransmission = material.transmission > 0;
+        material.opacity = physical ? 1 : optics.opacity;
+        material.transmission = transmission;
+        material.ior = optics.ior;
+        material.thickness = optics.thickness;
+        material.attenuationColor.set(config.material.color);
+        material.attenuationDistance = optics.absorptionDistance;
+        material.envMapIntensity = optics.reflection;
+        if (material.transparent !== transparent || previousTransmission !== (transmission > 0)) {
             material.transparent = transparent;
             material.needsUpdate = true;
         }
@@ -854,6 +979,7 @@ class WebGLView {
 
     render(lab) {
         this.updateCamera(lab);
+        this.updateLighting(lab);
         const background = lab.config.rendering.background;
         const alpha = background === 'transparent' ? 0 : background.length === 9 ? parseInt(background.slice(7), 16) / 255 : 1;
         this.renderer.setClearColor(background === 'transparent' ? 0 : background.slice(0, 7), alpha);
@@ -904,6 +1030,8 @@ class WebGLView {
 
     dispose() {
         this.clearGroup();
+        this.lightingToken++;
+        this.loadedMap?.dispose();
         this.environmentMap.dispose();
         this.renderer.dispose();
         this.hud.remove();

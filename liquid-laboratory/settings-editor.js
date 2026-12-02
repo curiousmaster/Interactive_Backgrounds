@@ -199,7 +199,7 @@ export function mountSettingsEditor(lab) {
                 for (const v of s.options) {
                     const o = document.createElement('option');
                     o.value = v;
-                    o.textContent = v;
+                    o.textContent = s.labels?.[v] ?? v;
                     input.append(o);
                 }
             }
