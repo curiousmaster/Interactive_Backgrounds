@@ -29,7 +29,8 @@ export class PoolRenderer {
                 rotation: { value: 0 },
                 caustics: { value: 1 },
                 absorption: { value: 8 },
-                tint: { value: new THREE.Color() }
+                tint: { value: new THREE.Color() },
+                backgroundColor: { value: new THREE.Color(0x0b101b) }
             }
         });
         this.mesh = new THREE.Mesh(geometry, this.material);
@@ -37,13 +38,34 @@ export class PoolRenderer {
         view.group.add(this.mesh);
         const floor = new THREE.Mesh(
             new THREE.PlaneGeometry(lab.width, lab.depth),
-            new THREE.MeshStandardMaterial({ color: 0x87999e, roughness: 0.65 })
+            new THREE.ShaderMaterial({
+                vertexShader: `
+                    varying vec3 world;
+                    void main() {
+                        world = (modelMatrix * vec4(position, 1.0)).xyz;
+                        gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
+                    }
+                `,
+                fragmentShader: `
+                    varying vec3 world;
+                    void main() {
+                        vec2 tile = abs(fract(world.xz * 0.75) - 0.5);
+                        float grout = smoothstep(0.46, 0.49, max(tile.x, tile.y));
+                        gl_FragColor = vec4(mix(vec3(0.24, 0.30, 0.32), vec3(0.09), grout), 1.0);
+                        #include <tonemapping_fragment>
+                        #include <colorspace_fragment>
+                    }
+                `
+            })
         );
         floor.rotation.x = -Math.PI / 2;
         floor.position.y = -lab.height / 2 + 0.005;
         view.group.add(floor);
+        this.floor = floor;
         this.sides = new THREE.Mesh(
-            new THREE.BoxGeometry(lab.width, 1, lab.depth),
+            new THREE.CylinderGeometry(
+                1, 1, 1, 4, 1, true, Math.PI / 4
+            ),
             new THREE.MeshPhysicalMaterial({
                 color: 0xc6e8ed,
                 transparent: true,
@@ -52,6 +74,8 @@ export class PoolRenderer {
                 roughness: 0.08
             })
         );
+        this.sides.scale.x = lab.width / Math.sqrt(2);
+        this.sides.scale.z = lab.depth / Math.sqrt(2);
         this.sides.renderOrder = 5;
         view.group.add(this.sides);
     }
@@ -88,6 +112,9 @@ export class PoolRenderer {
         u.caustics.value = c.pool.caustics;
         u.absorption.value = c.rendering.absorptionDistance;
         u.tint.value.set(c.material.color);
+        if (this.view.scene.background?.isColor) {
+            u.backgroundColor.value.copy(this.view.scene.background);
+        }
         this.mesh.position.y = this.level(lab);
         const depth = lab.height * c.pool.fill;
         this.sides.scale.y = depth;
@@ -100,5 +127,10 @@ export class PoolRenderer {
         this.view.group.remove(this.mesh);
         this.mesh.geometry.dispose();
         this.material.dispose();
+        for (const mesh of [this.floor, this.sides]) {
+            this.view.group.remove(mesh);
+            mesh.geometry.dispose();
+            mesh.material.dispose();
+        }
     }
 }

@@ -29,6 +29,7 @@ export const waterFragment = `
     uniform float caustics;
     uniform float absorption;
     uniform vec3 tint;
+    uniform vec3 backgroundColor;
     varying vec2 vUv;
     varying vec3 world;
 
@@ -51,7 +52,7 @@ export const waterFragment = `
     vec3 floorColor(vec2 p) {
         vec2 tile = abs(fract(p * 0.75) - 0.5);
         float grout = smoothstep(0.46, 0.49, max(tile.x, tile.y));
-        return mix(vec3(0.34, 0.40, 0.42), vec3(0.12), grout);
+        return mix(vec3(0.24, 0.30, 0.32), vec3(0.09), grout);
     }
 
     void main() {
@@ -64,15 +65,29 @@ export const waterFragment = `
         vec3 refracted = refract(-eye, n, 1.0 / ior);
         float f0 = pow((ior - 1.0) / (ior + 1.0), 2.0);
         float fresnel = f0 + (1.0 - f0) * pow(1.0 - max(dot(n, eye), 0.0), 5.0);
-        float travel = max(0.0, (bottom - world.y) / min(-0.001, refracted.y));
-        vec3 hit = world + refracted * travel;
+        // Find the first exit from the rectangular water volume.
         vec2 halfSize = dimensions * 0.5;
-        float inside = step(abs(hit.x), halfSize.x) * step(abs(hit.z), halfSize.y);
+        vec2 safeRay = vec2(
+            abs(refracted.x) < 0.00001 ? 0.00001 : refracted.x,
+            abs(refracted.z) < 0.00001 ? 0.00001 : refracted.z
+        );
+        vec2 wall = sign(safeRay) * halfSize;
+        vec2 wallTime = max(vec2(0.0), (wall - world.xz) / safeRay);
+        float floorTime = refracted.y < -0.00001
+            ? max(0.0, (bottom - world.y) / refracted.y)
+            : 100000.0;
+        float travel = min(floorTime, min(wallTime.x, wallTime.y));
+        vec3 hit = world + refracted * travel;
         vec2 uv = clamp(hit.xz / dimensions + 0.5, 0.0, 1.0);
-        vec3 normalAtFloor = surfaceNormal(uv);
-        float curvature = length(surfaceNormal(uv + texel * 2.0) - normalAtFloor);
-        float focus = 1.0 + caustics * min(2.0, curvature * 12.0);
-        vec3 transmitted = mix(environmentColor(refracted), floorColor(hit.xz) * focus, inside);
+        float curvature = length(surfaceNormal(uv + texel * 2.0) - surfaceNormal(uv));
+        float focus = 1.0 + caustics * min(1.5, curvature * 12.0);
+        vec3 transmitted;
+        if (floorTime <= min(wallTime.x, wallTime.y)) {
+            transmitted = floorColor(hit.xz) * focus;
+        } else {
+            // Approximate transmission through the side glass into the dark scene.
+            transmitted = backgroundColor;
+        }
         transmitted *= exp(-vec3(0.12, 0.035, 0.018) * travel / max(absorption, 0.1));
         transmitted = mix(transmitted * tint, tint, opacity);
         vec3 reflectedColor = environmentColor(reflected) * reflection;
