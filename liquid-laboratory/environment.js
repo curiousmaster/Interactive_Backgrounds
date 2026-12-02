@@ -73,7 +73,21 @@ export const defaults = {
         ambient: 0.25,
         key: 2.2,
         fill: 1.1,
-        exposure: 1
+        exposure: 1,
+        caustics: {
+            enabled: true,
+            resolution: '512',
+            intensity: 1,
+            contrast: 1.2,
+            sharpness: 0.85,
+            softness: 0.15,
+            rate: 30,
+            bottom: true,
+            walls: false,
+            attenuation: 0.2,
+            materialAdaptation: true,
+            adaptive: true
+        }
     },
     rendering: {
         resolution: 36,
@@ -201,8 +215,19 @@ export const schema = [
     range('pool.rain', 'Rain drops / second', 'Waves', 0, 15, 0.1, 'heightfield'),
     range('pool.waves', 'Wave generator', 'Waves', 0, 1, 0.01, 'heightfield'),
     range('pool.meniscus', 'Meniscus height', 'Waves', 0, 0.1, 0.005, 'heightfield'),
-    range('pool.caustics', 'Caustic intensity', 'Waves', 0, 2, 0.05, 'heightfield'),
     ...chamberFields,
+    { ...toggle('lighting.caustics.enabled', 'Enabled', 'Environmental Lighting', 'heightfield'), subsection: 'Caustics' },
+    { ...toggle('lighting.caustics.bottom', 'Bottom projection', 'Environmental Lighting', 'heightfield'), subsection: 'Caustics' },
+    { ...toggle('lighting.caustics.walls', 'Wall projection', 'Environmental Lighting', 'heightfield'), subsection: 'Caustics' },
+    { ...toggle('lighting.caustics.materialAdaptation', 'Automatic material adaptation', 'Environmental Lighting', 'heightfield'), subsection: 'Caustics' },
+    { ...toggle('lighting.caustics.adaptive', 'Adaptive quality', 'Environmental Lighting', 'heightfield'), subsection: 'Caustics' },
+    { path: 'lighting.caustics.resolution', label: 'Resolution', section: 'Environmental Lighting', subsection: 'Caustics', type: 'select', options: ['256', '512', '1024'], capability: 'heightfield' },
+    { ...range('lighting.caustics.intensity', 'Intensity', 'Environmental Lighting', 0, 2, 0.05, 'heightfield'), subsection: 'Caustics' },
+    { ...range('lighting.caustics.contrast', 'Contrast', 'Environmental Lighting', 0.5, 3, 0.05, 'heightfield'), subsection: 'Caustics' },
+    { ...range('lighting.caustics.sharpness', 'Sharpness', 'Environmental Lighting', 0, 1, 0.05, 'heightfield'), subsection: 'Caustics' },
+    { ...range('lighting.caustics.softness', 'Softness', 'Environmental Lighting', 0, 1, 0.05, 'heightfield'), subsection: 'Caustics' },
+    { ...range('lighting.caustics.rate', 'Updates per second', 'Environmental Lighting', 10, 60, 5, 'heightfield'), subsection: 'Caustics' },
+    { ...range('lighting.caustics.attenuation', 'Depth attenuation', 'Environmental Lighting', 0, 2, 0.05, 'heightfield'), subsection: 'Caustics' },
     toggle('lighting.enabled', 'Environment mapping', 'Environmental Lighting'),
     {
         path: 'lighting.map',

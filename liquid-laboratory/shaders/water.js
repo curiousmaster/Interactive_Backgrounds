@@ -1,3 +1,5 @@
+import { causticsSampling } from './caustics.js';
+
 export const waterVertex = `
     uniform sampler2D state;
     uniform float meniscus;
@@ -30,7 +32,13 @@ export const waterFragment = `
     uniform float metalness;
     uniform float intensity;
     uniform float rotation;
-    uniform float caustics;
+    ${causticsSampling}
+    uniform sampler2D wallMap1;
+    uniform sampler2D wallMap2;
+    uniform sampler2D wallMap3;
+    uniform sampler2D wallMap4;
+    uniform float wallStrength;
+    uniform float waterLevel;
     uniform float absorption;
     uniform float roughness;
     uniform float meniscus;
@@ -99,14 +107,22 @@ export const waterFragment = `
         float travel = min(floorTime, min(wallTime.x, wallTime.y));
         vec3 hit = world + refracted * travel;
         vec2 uv = clamp(hit.xz / dimensions + 0.5, 0.0, 1.0);
-        float curvature = length(surfaceNormal(uv + texel * 2.0) - surfaceNormal(uv));
-        float focus = 1.0 + caustics * min(1.5, curvature * 12.0);
+        float focus = causticLight(uv);
         vec3 transmitted;
         if (floorTime <= min(wallTime.x, wallTime.y)) {
             transmitted = floorColor(hit.xz) * focus;
         } else {
             // Approximate transmission through the side glass into the dark scene.
-            transmitted = backgroundColor;
+            vec2 wallUV = vec2(0.0, clamp((hit.y - bottom) / max(waterLevel - bottom, 0.001), 0.0, 1.0));
+            float energy;
+            if (wallTime.x < wallTime.y) {
+                wallUV.x = uv.y;
+                energy = wall.x < 0.0 ? texture2D(wallMap1, wallUV).r : texture2D(wallMap2, wallUV).r;
+            } else {
+                wallUV.x = uv.x;
+                energy = wall.y < 0.0 ? texture2D(wallMap3, wallUV).r : texture2D(wallMap4, wallUV).r;
+            }
+            transmitted = backgroundColor + vec3(0.12) * wallStrength * min(energy, 4.0);
         }
         transmitted *= exp(-vec3(0.12, 0.035, 0.018) * travel / max(absorption, 0.1));
         transmitted = mix(transmitted * tint, tint, opacity);

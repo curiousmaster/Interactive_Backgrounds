@@ -1,9 +1,12 @@
 import * as THREE from 'three';
+import { Caustics } from './caustics.js';
+import { causticsSampling } from '../shaders/caustics.js';
 import { waterVertex, waterFragment } from '../shaders/water.js';
 
 export class PoolRenderer {
     constructor(view, lab) {
         this.view = view;
+        this.caustics = new Caustics(view);
         const geometry = new THREE.PlaneGeometry(lab.width, lab.depth, 128, 128);
         geometry.rotateX(-Math.PI / 2);
         const uv = geometry.attributes.uv;
@@ -27,7 +30,17 @@ export class PoolRenderer {
                 metalness: { value: 0 },
                 intensity: { value: 1 },
                 rotation: { value: 0 },
-                caustics: { value: 1 },
+                causticMap: { value: this.caustics.fallback },
+                causticStrength: { value: 0 },
+                causticContrast: { value: 1.2 },
+                causticSoftness: { value: 0.15 },
+                causticTexel: { value: 1 / 512 },
+                wallMap1: { value: this.caustics.fallback },
+                wallMap2: { value: this.caustics.fallback },
+                wallMap3: { value: this.caustics.fallback },
+                wallMap4: { value: this.caustics.fallback },
+                wallStrength: { value: 0 },
+                waterLevel: { value: 0 },
                 absorption: { value: 8 },
                 roughness: { value: 0.025 },
                 meniscus: { value: 0.025 },
@@ -41,6 +54,14 @@ export class PoolRenderer {
         const floor = new THREE.Mesh(
             new THREE.PlaneGeometry(lab.width, lab.depth),
             new THREE.ShaderMaterial({
+                uniforms: {
+                    causticMap: this.material.uniforms.causticMap,
+                    causticStrength: this.material.uniforms.causticStrength,
+                    causticContrast: this.material.uniforms.causticContrast,
+                    causticSoftness: this.material.uniforms.causticSoftness,
+                    causticTexel: this.material.uniforms.causticTexel,
+                    dimensions: this.material.uniforms.dimensions
+                },
                 vertexShader: `
                     varying vec3 world;
                     void main() {
@@ -50,10 +71,12 @@ export class PoolRenderer {
                 `,
                 fragmentShader: `
                     varying vec3 world;
+                    uniform vec2 dimensions;
+                    ${causticsSampling}
                     void main() {
                         vec2 tile = abs(fract(world.xz * 0.75) - 0.5);
                         float grout = smoothstep(0.46, 0.49, max(tile.x, tile.y));
-                        gl_FragColor = vec4(mix(vec3(0.24, 0.30, 0.32), vec3(0.09), grout), 1.0);
+                        gl_FragColor = vec4(mix(vec3(0.24, 0.30, 0.32), vec3(0.09), grout) * causticLight(world.xz / dimensions + 0.5), 1.0);
                         #include <tonemapping_fragment>
                         #include <colorspace_fragment>
                     }
@@ -156,7 +179,6 @@ export class PoolRenderer {
         u.metalness.value = c.rendering.metalness;
         u.intensity.value = c.lighting.enabled ? c.lighting.intensity : 0;
         u.rotation.value = THREE.MathUtils.degToRad(c.lighting.rotation);
-        u.caustics.value = c.pool.caustics;
         u.absorption.value = c.rendering.absorptionDistance;
         u.tint.value.set(c.material.color);
         if (this.view.scene.background?.isColor) {
@@ -167,7 +189,18 @@ export class PoolRenderer {
         const opaque = c.rendering.metalness >= 0.99 || c.rendering.opacity >= 0.999;
         u.roughness.value = c.rendering.roughness;
         u.meniscus.value = c.pool.meniscus * (c.rendering.metalness >= 0.99 ? -1 : 1);
-        u.caustics.value = opaque ? 0 : c.pool.caustics;
+        this.caustics.update(lab, this.level(lab), u.meniscus.value);
+        const options = c.lighting.caustics;
+        u.causticMap.value = this.caustics.texture();
+        u.causticStrength.value = options.bottom ? this.caustics.strength : 0;
+        u.causticContrast.value = options.contrast;
+        u.causticSoftness.value = options.softness;
+        u.causticTexel.value = 1 / Number(options.resolution);
+        u.waterLevel.value = this.level(lab);
+        u.wallStrength.value = options.walls ? this.caustics.strength : 0;
+        for (let i = 1; i <= 4; i++) {
+            u[`wallMap${i}`].value = this.caustics.texture(i);
+        }
         // Update only the base wall height; waves remain GPU-displaced.
         if (this.wallDepth !== depth) {
             this.wallDepth = depth;
@@ -195,6 +228,7 @@ export class PoolRenderer {
     }
 
     dispose() {
+        this.caustics.dispose();
         this.view.group.remove(this.mesh);
         this.mesh.geometry.dispose();
         this.material.dispose();
