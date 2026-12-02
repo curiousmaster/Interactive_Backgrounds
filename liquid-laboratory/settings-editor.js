@@ -277,51 +277,51 @@ export function mountSettingsEditor(lab) {
                 min-height: 110px;
             }
     
-            .help-button {
-                border-radius: 50%;
-                width: 23px;
-                height: 23px;
-                padding: 0;
-                flex: 0 0 23px;
-                margin-left: 6px;
-                color: #bfdbfe;
-            }
-
-            dialog {
-                color: #e2e8f0;
-                background: #101827;
-                border: 1px solid #53627a;
-                border-radius: 12px;
-                width: min(440px, calc(100vw - 32px));
-                max-height: 85dvh;
+            #help-panel {
+                position: fixed;
+                z-index: 20;
+                width: min(320px, calc(100vw - 20px));
+                max-height: calc(100dvh - 20px);
                 overflow: auto;
-                padding: 20px;
-                font: 14px/1.5 system-ui;
+                color: #e2e8f0;
+                background: #101827f5;
+                border: 1px solid #53627a;
+                border-radius: 10px;
+                padding: 14px;
+                box-shadow: 0 8px 24px #0006;
+                font: 13px/1.5 system-ui;
+                pointer-events: none;
             }
 
-            dialog::backdrop {
-                background: #0009;
+            #help-panel h2 {
+                margin: 0 0 8px;
+                font-size: 15px;
             }
 
-            dialog h2 {
-                margin: 0 0 12px;
-                font-size: 18px;
-            }
-
-            dialog p {
+            #help-panel p {
+                margin: 6px 0;
                 overflow-wrap: anywhere;
+            }
+
+            #help-details {
+                border-top: 1px solid #43516a;
+                margin-top: 10px;
+                padding-top: 6px;
+            }
+
+            #help-details:empty {
+                display: none;
             }
 
             [hidden] {
                 display: none!important;
             }
         </style>
-        <dialog id="help-dialog" aria-labelledby="help-title">
+        <div id="help-panel" role="tooltip" hidden>
             <h2 id="help-title"></h2>
             <p id="help-description"></p>
             <div id="help-details"></div>
-            <button id="help-close" autofocus>Close</button>
-        </dialog>
+        </div>
         <header>
             <strong>Liquid Laboratory</strong>
             <button id="hide">Hide</button>
@@ -367,11 +367,46 @@ export function mountSettingsEditor(lab) {
         o.textContent = e.name;
         $('env').append(o);
     }
-    const dialog = $('help-dialog');
-    let helpTrigger = null;
+    const helpPanel = $('help-panel');
+    let activeHelp = null;
+    let touchHelp = false;
+
+    function closeHelp() {
+        activeHelp = null;
+        touchHelp = false;
+        helpPanel.hidden = true;
+    }
+
+    function positionHelp() {
+        if (!activeHelp || !activeHelp.trigger.isConnected || panel.hidden) {
+            closeHelp();
+            return;
+        }
+        const anchor = activeHelp.trigger.getBoundingClientRect();
+        const bounds = panel.getBoundingClientRect();
+        const margin = 10;
+        const gap = 12;
+        if (anchor.bottom < bounds.top || anchor.top > bounds.bottom || !anchor.width || !anchor.height) {
+            closeHelp();
+            return;
+        }
+        const width = helpPanel.offsetWidth;
+        const height = helpPanel.offsetHeight;
+        let left = bounds.left - width - gap;
+        let top = anchor.top;
+        if (left < margin) {
+            left = Math.max(margin, Math.min(anchor.left, window.innerWidth - width - margin));
+            top = anchor.bottom + gap;
+            if (top + height > window.innerHeight - margin) {
+                top = anchor.top - height - gap;
+            }
+        }
+        helpPanel.style.left = `${Math.max(margin, left)}px`;
+        helpPanel.style.top = `${Math.max(margin, Math.min(top, window.innerHeight - height - margin))}px`;
+    }
 
     function openHelp(title, description, field, trigger) {
-        helpTrigger = trigger;
+        activeHelp = { title, description, field, trigger };
         $('help-title').textContent = title;
         $('help-description').textContent = description;
         const details = $('help-details');
@@ -399,44 +434,69 @@ export function mountSettingsEditor(lab) {
             }
             addDetail('Update mode', field.update === 'reset' ? 'Restarts simulation' : 'Live setting; some changes may rebuild rendering resources');
         }
-        if (!dialog.open) {
-            dialog.showModal();
-        }
+        helpPanel.hidden = false;
+        positionHelp();
     }
 
-    function helpButton(title, description, field = null) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'help-button';
-        button.textContent = '?';
-        button.setAttribute('aria-label', `Help: ${title}`);
-        button.addEventListener('click', event => {
-            event.preventDefault();
-            event.stopPropagation();
-            openHelp(title, description, field, button);
-        });
-        return button;
-    }
-
-    $('help-close').onclick = () => {
-        dialog.close();
-    };
-    dialog.addEventListener('close', () => {
-        if (helpTrigger?.isConnected) {
-            helpTrigger.focus();
+    function bindHelp(trigger, title, description, field = null, touchTarget = trigger) {
+        function show() {
+            openHelp(title, description ?? title, field, trigger);
         }
-    });
-    dialog.addEventListener('click', event => {
-        if (event.target === dialog) {
-            const rect = dialog.getBoundingClientRect();
-            if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) {
-                dialog.close();
+
+        trigger.addEventListener('pointerenter', event => {
+            if (event.pointerType === 'mouse' || event.pointerType === 'pen') {
+                touchHelp = false;
+                show();
             }
+        });
+        trigger.addEventListener('pointerleave', () => {
+            if (!touchHelp && activeHelp?.trigger === trigger) {
+                closeHelp();
+            }
+        });
+        trigger.addEventListener('focusin', () => {
+            if (trigger.matches(':focus-visible') || trigger.querySelector(':focus-visible')) {
+                show();
+            }
+        });
+        trigger.addEventListener('focusout', event => {
+            if (!trigger.contains(event.relatedTarget) && activeHelp?.trigger === trigger) {
+                closeHelp();
+            }
+        });
+        touchTarget.addEventListener('pointerup', event => {
+            if (event.pointerType !== 'touch') {
+                return;
+            }
+            if (touchHelp && activeHelp?.trigger === trigger) {
+                closeHelp();
+            } else {
+                touchHelp = true;
+                show();
+            }
+        });
+    }
+
+    function dismissOutside(event) {
+        if (activeHelp && !event.composedPath().includes(activeHelp.trigger)) {
+            closeHelp();
         }
-    });
+    }
+
+    function dismissOnEscape(event) {
+        if (event.key === 'Escape') {
+            closeHelp();
+        }
+    }
+
+    document.addEventListener('pointerdown', dismissOutside, true);
+    document.addEventListener('keydown', dismissOnEscape);
+    window.addEventListener('resize', positionHelp);
+    panel.addEventListener('scroll', positionHelp, { passive: true });
 
     let searching = false;
     function build() {
+        closeHelp();
         if (!searching) {
             for (const d of $('sections').querySelectorAll('details')) {
                 if (d.open) {
@@ -468,7 +528,7 @@ export function mountSettingsEditor(lab) {
                 d.dataset.name = s.section;
                 d.open = !!query || opened.has(s.section);
                 summary.textContent = s.section;
-                summary.append(helpButton(s.section, sectionHelp[s.section]));
+                bindHelp(summary, s.section, sectionHelp[s.section]);
                 d.append(summary);
                 $('sections').append(d);
                 groups.set(s.section, d);
@@ -482,7 +542,7 @@ export function mountSettingsEditor(lab) {
                     details.dataset.name = key;
                     details.open = !!query || opened.has(key);
                     summary.textContent = s.subsection;
-                    summary.append(helpButton(s.subsection, sectionHelp[key] ?? sectionHelp[s.subsection]));
+                    bindHelp(summary, s.subsection, sectionHelp[key] ?? sectionHelp[s.subsection]);
                     details.append(summary);
                     parent.append(details);
                     groups.set(key, details);
@@ -491,7 +551,14 @@ export function mountSettingsEditor(lab) {
             }
             const d = parent, label = document.createElement('label'), name = document.createElement('span'), out = document.createElement('output');
             name.textContent = s.label;
-            name.append(helpButton(s.label, s.help ?? settingHelp[s.path] ?? 'No detailed description is available for this setting.', s));
+            const row = document.createElement('div');
+            row.className = 'setting-row';
+            bindHelp(row, s.label, s.help ?? settingHelp[s.path] ?? 'No detailed description is available for this setting.', s, name);
+            name.addEventListener('click', event => {
+                if (touchHelp) {
+                    event.preventDefault();
+                }
+            });
             label.append(name);
             let input;
             if (s.type === 'select') {
@@ -515,12 +582,13 @@ export function mountSettingsEditor(lab) {
             input.setAttribute('aria-label', s.label);
             if (s.type === 'range') {
                 label.append(out);
-                d.append(label, input);
+                row.append(label, input);
             }
             else {
                 label.append(input);
-                d.append(label);
+                row.append(label);
             }
+            d.append(row);
             const event = s.type === 'range' && s.update !== 'reset' ? 'input' : 'change';
             input.addEventListener(event, () => {
                 return lab.change(s.path, s.type === 'range' ? Number(input.value) : s.type === 'checkbox' ? input.checked : input.value);
@@ -544,8 +612,13 @@ export function mountSettingsEditor(lab) {
             }
             out.textContent = s.type === 'range' ? String(v) : '';
         }
+        if (activeHelp) {
+            const { title, description, field, trigger } = activeHelp;
+            openHelp(title, description, field, trigger);
+        }
     }
     $('hide').onclick = () => {
+        closeHelp();
         panel.hidden = !panel.hidden;
         $('hide').textContent = panel.hidden ? 'Show' : 'Hide';
     };
@@ -556,6 +629,7 @@ export function mountSettingsEditor(lab) {
         $('search').focus();
     };
     function setAllSections(expanded) {
+        closeHelp();
         for (const section of $('sections').querySelectorAll('details')) {
             section.open = expanded;
             if (expanded) {
@@ -638,6 +712,9 @@ export function mountSettingsEditor(lab) {
     return () => {
         lab.removeEventListener('environment', build);
         lab.removeEventListener('settings', refresh);
+        document.removeEventListener('pointerdown', dismissOutside, true);
+        document.removeEventListener('keydown', dismissOnEscape);
+        window.removeEventListener('resize', positionHelp);
         host.remove();
     };
 }
