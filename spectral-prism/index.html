@@ -271,7 +271,7 @@
             studio.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); });
         }
         // Local panoramic maps for reflection and visible background.
-        const environmentCatalog = await fetch('./environments/environments.json')
+        const environmentCatalog = await fetch('../environments/environments.json')
             .then(r => { if (!r.ok) throw Error(r.status); return r.json(); })
             .then(items => Array.isArray(items) ? items.filter(x => typeof x.name === 'string' && typeof x.file === 'string' && /^[\w .-]+\.(hdr|exr|webp|png|jpe?g)$/i.test(x.file)) : [])
             .catch(() => []);
