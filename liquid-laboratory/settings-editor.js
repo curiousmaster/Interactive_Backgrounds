@@ -111,6 +111,7 @@ export function mountSettingsEditor(lab) {
         <div class="panel">
             <select id="env" aria-label="Environment">
             </select>
+            <select id="preset" aria-label="Environment preset"></select>
             <p id="desc">
         </p>
         <input id="search" type="text" placeholder="Search settings" aria-label="Search settings">
@@ -153,6 +154,10 @@ export function mountSettingsEditor(lab) {
         controls.clear();
         $('sections').replaceChildren();
         $('env').value = lab.environment.id;
+        $('preset').replaceChildren(new Option('Choose environment preset', ''));
+        for (const [id, preset] of Object.entries(lab.getPresets())) {
+            $('preset').append(new Option(preset.name, id));
+        }
         $('desc').textContent = lab.entries.find(e => {
             return e.id === lab.environment.id;
         }).description;
@@ -230,6 +235,14 @@ export function mountSettingsEditor(lab) {
         $('hide').textContent = panel.hidden ? 'Show' : 'Hide';
     };
     $('search').oninput = build;
+    $('preset').onchange = () => {
+        const id = $('preset').value;
+        if (id) {
+            lab.applyPreset(id);
+            $('status').textContent = 'Preset applied.';
+            $('preset').value = '';
+        }
+    };
     $('env').onchange = async () => {
         try {
             await lab.loadEnvironment($('env').value);
@@ -238,6 +251,10 @@ export function mountSettingsEditor(lab) {
         catch (e) {
             $('status').textContent = e.message;
             $('env').value = lab.environment.id;
+        $('preset').replaceChildren(new Option('Choose environment preset', ''));
+        for (const [id, preset] of Object.entries(lab.getPresets())) {
+            $('preset').append(new Option(preset.name, id));
+        }
         }
     };
     $('pause').onclick = () => {

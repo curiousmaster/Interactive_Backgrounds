@@ -1,3 +1,7 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { MarchingCubes } from 'three/addons/objects/MarchingCubes.js';
+import { environmentPresets } from './settings.js';
 import {
     defaults,
     materials,
@@ -6,7 +10,9 @@ import {
     set,
     resolveSettings
 } from './environment.js';
-const H = .42, R = .105, DT = 1 / 60;
+const H = .42;
+const R = .105;
+const DT = 1 / 60;
 const clamp = (v, a, b) => {
     return Math.max(a, Math.min(b, v));
 };
@@ -17,23 +23,28 @@ class SpatialGrid {
     build(ps) {
         this.cells.clear();
         for (const p of ps) {
-            const k = this.key(Math.floor(p.x / H), Math.floor(p.y / H));
+            const k = this.key(Math.floor(p.x / H), Math.floor(p.y / H), Math.floor(p.z / H));
             if (!this.cells.has(k)) {
                 this.cells.set(k, []);
             }
             this.cells.get(k).push(p);
         }
     }
-    key(x, y) {
-        return `${x},${y}`;
+    key(x, y, z) {
+        return `${x},${y},${z}`;
     }
     near(p) {
-        const x = Math.floor(p.x / H), y = Math.floor(p.y / H), out = [];
+        const x = Math.floor(p.x / H);
+        const y = Math.floor(p.y / H);
+        const z = Math.floor(p.z / H);
+        const out = [];
         for (let i = -1; i <= 1; i++) {
             for (let j = -1; j <= 1; j++) {
-                const c = this.cells.get(this.key(x + i, y + j));
-                if (c) {
-                    out.push(...c);
+                for (let k = -1; k <= 1; k++) {
+                    const cell = this.cells.get(this.key(x + i, y + j, z + k));
+                    if (cell) {
+                        out.push(...cell);
+                    }
                 }
             }
         }
@@ -44,14 +55,7 @@ export class Simulator extends EventTarget {
     constructor(canvas) {
         super();
         this.canvas = canvas;
-        this.g = canvas.getContext('2d');
-        if (!this.g) {
-            throw Error('Canvas unavailable');
-        }
-        this.layer = document.createElement('canvas');
-        this.lg = this.layer.getContext('2d', {
-            willReadFrequently: true
-        });
+        this.graphics = new WebGLView(canvas);
         this.grid = new SpatialGrid();
         this.config = structuredClone(defaults);
         this.saved = {};
@@ -61,6 +65,7 @@ export class Simulator extends EventTarget {
         this.time = 0;
         this.width = 16;
         this.height = 10;
+        this.depth = 6;
         this.running = false;
         this.paused = false;
         this.acc = 0;
@@ -164,7 +169,9 @@ export class Simulator extends EventTarget {
         this.carry = {};
         this.time = 0;
         this.acc = 0;
+        this.pointer = null;
         this.environment.initialize(this);
+        this.graphics.rebuild(this);
         this.resize();
     }
     resetDefaults() {
@@ -194,9 +201,22 @@ export class Simulator extends EventTarget {
         }
         this.reset();
     }
-    setBounds(w, h) {
+    getPresets() {
+        return environmentPresets[this.environment.id] ?? {};
+    }
+    applyPreset(id) {
+        const presets = this.getPresets();
+        if (!Object.hasOwn(presets, id)) {
+            throw new Error('Unknown preset');
+        }
+        this.config = resolveSettings(this.environment.id, presets[id].settings);
+        this.reset();
+        this.dispatchEvent(new Event('settings'));
+    }
+    setBounds(w, h, d = 6) {
         this.width = w;
         this.height = h;
+        this.depth = d;
     }
     addObstacle(x, y, r) {
         this.obstacles.push({
@@ -205,25 +225,32 @@ export class Simulator extends EventTarget {
             r
         });
     }
-    addParticle({ x, y, vx = 0, vy = 0 }) {
+    addParticle({ x, y, z = 0, vx = 0, vy = 0, vz = 0 }) {
         if (this.particles.length < this.config.simulation.maxParticles) {
             this.particles.push({
                 x,
                 y,
+                z: this.config.view.mode === '3D' ? z : 0,
                 vx,
                 vy,
+                vz,
                 ox: x,
-                oy: y
+                oy: y,
+                oz: z
             });
         }
     }
     addVolume(x, y, w, h) {
-        for (let j = 0; j < h; j += R * 2) {
-            for (let i = 0; i < w; i += R * 2) {
-                this.addParticle({
-                    x: x + i,
-                    y: y + j
-                });
+        const layers = this.config.view.mode === '3D' ? 4 : 1;
+        for (let k = 0; k < layers; k++) {
+            for (let j = 0; j < h; j += R * 2) {
+                for (let i = 0; i < w; i += R * 2) {
+                    this.addParticle({
+                        x: x + i,
+                        y: y + j,
+                        z: (k - (layers - 1) / 2) * R * 2
+                    });
+                }
             }
         }
     }
@@ -236,10 +263,20 @@ export class Simulator extends EventTarget {
         this.carry[id] = n;
     }
     collide(p) {
+        if (this.config.view.mode === '3D') {
+            p.z = clamp(p.z, -this.depth / 2 + R, this.depth / 2 - R);
+        }
+        else {
+            p.z = 0;
+        }
         p.x = clamp(p.x, -this.width / 2 + R, this.width / 2 - R);
         p.y = clamp(p.y, -this.height / 2 + R, this.height / 2 - R);
         for (const o of this.obstacles) {
-            let dx = p.x - o.x, dy = p.y - o.y, d = Math.hypot(dx, dy), r = o.r + R;
+            let dx = p.x - o.x;
+            let dy = p.y - o.y;
+            const dz = p.z;
+            let d = Math.hypot(dx, dy, dz);
+            const r = o.r + R;
             if (d < r) {
                 if (d < 1e-8) {
                     dx = 1;
@@ -248,6 +285,7 @@ export class Simulator extends EventTarget {
                 }
                 p.x = o.x + dx / d * r;
                 p.y = o.y + dy / d * r;
+                p.z = dz / d * r;
             }
         }
         p.x = clamp(p.x, -this.width / 2 + R, this.width / 2 - R);
@@ -266,27 +304,31 @@ export class Simulator extends EventTarget {
             this.emit('pointer', 120, dt, () => {
                 return {
                     x: m.x + (Math.random() - .5) * .4,
-                    y: m.y + (Math.random() - .5) * .4
+                    y: m.y + (Math.random() - .5) * .4,
+                    z: m.z
                 };
             });
         }
         if (m && c.interaction.tool === 'remove') {
             this.particles = this.particles.filter(p => {
-                return Math.hypot(p.x - m.x, p.y - m.y) > c.interaction.radius;
+                return Math.hypot(p.x - m.x, p.y - m.y, p.z - m.z) > c.interaction.radius;
             });
         }
         const a = this.particles;
         for (const p of a) {
             p.ox = p.x;
             p.oy = p.y;
+            p.oz = p.z;
             p.vy -= c.physics.gravity * dt;
             if (m && c.interaction.tool === 'stir') {
-                const d = Math.hypot(p.x - m.x, p.y - m.y), f = Math.max(0, 1 - d / c.interaction.radius) * c.interaction.strength;
+                const d = Math.hypot(p.x - m.x, p.y - m.y, p.z - m.z), f = Math.max(0, 1 - d / c.interaction.radius) * c.interaction.strength;
                 p.vx += m.vx * f * dt;
                 p.vy += m.vy * f * dt;
+                p.vz += m.vz * f * dt;
             }
             p.x += p.vx * dt;
             p.y += p.vy * dt;
+            p.z += p.vz * dt;
             this.collide(p);
         }
         // Double-density relaxation: approximate incompressibility and cohesion.
@@ -299,7 +341,10 @@ export class Simulator extends EventTarget {
                     if (q === p) {
                         continue;
                     }
-                    const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy);
+                    const dx = q.x - p.x;
+                    const dy = q.y - p.y;
+                    const dz = q.z - p.z;
+                    const d = Math.hypot(dx, dy, dz);
                     if (d > 1e-7 && d < H) {
                         const w = 1 - d / H;
                         density += w * w;
@@ -308,22 +353,32 @@ export class Simulator extends EventTarget {
                             q,
                             dx: dx / d,
                             dy: dy / d,
+                            dz: dz / d,
                             w
                         });
                     }
                 }
-                const pressure = clamp((density - 2.1) * .025, -c.physics.tension * .1, .08), pn = Math.min(.09, near * .035);
-                let sx = 0, sy = 0;
+                const restDensity = c.view.mode === '3D' ? 3.5 : 2.1;
+                const pressure = clamp((density - restDensity) * .025, -c.physics.tension * .1, .08);
+                const pn = Math.min(.09, near * .035);
+                let sx = 0;
+                let sy = 0;
+                let sz = 0;
                 for (const n of ns) {
                     const f = (pressure * n.w + pn * n.w * n.w) * .5;
-                    const dx = n.dx * f, dy = n.dy * f;
+                    const dx = n.dx * f;
+                    const dy = n.dy * f;
+                    const dz = n.dz * f;
                     n.q.x += dx;
                     n.q.y += dy;
+                    n.q.z += dz;
+                    sz -= dz;
                     sx -= dx;
                     sy -= dy;
                 }
                 p.x += sx;
                 p.y += sy;
+                p.z += sz;
             }
             for (const p of a) {
                 this.collide(p);
@@ -332,131 +387,50 @@ export class Simulator extends EventTarget {
         for (const p of a) {
             p.vx = clamp((p.x - p.ox) / dt, -18, 18) * .995;
             p.vy = clamp((p.y - p.oy) / dt, -18, 18) * .995;
+            p.vz = clamp((p.z - p.oz) / dt, -18, 18) * .995;
         }
         this.grid.build(a);
         const velocities = a.map(p => {
-            let x = 0, y = 0, w = 0;
+            let x = 0;
+            let y = 0;
+            let z = 0;
+            let w = 0;
             for (const q of this.grid.near(p)) {
-                const k = Math.max(0, 1 - Math.hypot(q.x - p.x, q.y - p.y) / H);
+                const k = Math.max(0, 1 - Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) / H);
                 x += q.vx * k;
                 y += q.vy * k;
+                z += q.vz * k;
                 w += k;
             }
             return [
                 p.vx + (x / Math.max(w, 1) - p.vx) * c.physics.viscosity,
-                p.vy + (y / Math.max(w, 1) - p.vy) * c.physics.viscosity
+                p.vy + (y / Math.max(w, 1) - p.vy) * c.physics.viscosity,
+                p.vz + (z / Math.max(w, 1) - p.vz) * c.physics.viscosity
             ];
         });
         a.forEach((p, i) => {
             [
                 p.vx,
-                p.vy
+                p.vy,
+                p.vz
             ] = velocities[i];
         });
         if (m) {
             m.vx *= .85;
             m.vy *= .85;
+            m.vz *= .85;
         }
     }
     resize() {
-        const d = Math.min(devicePixelRatio || 1, 2), w = Math.max(1, Math.round(this.canvas.clientWidth * d)), h = Math.max(1, Math.round(this.canvas.clientHeight * d));
-        this.canvas.width = w;
-        this.canvas.height = h;
-        this.layer.width = Math.max(1, Math.round(w * .45));
-        this.layer.height = Math.max(1, Math.round(h * .45));
-        this.scale = Math.min(w / (this.width + 1), h / (this.height + 1));
-    }
-    screen(p) {
-        return [
-            this.canvas.width / 2 + p.x * this.scale,
-            this.canvas.height / 2 - p.y * this.scale
-        ];
+        this.graphics.resize();
     }
     render() {
-        const g = this.g, w = this.canvas.width, h = this.canvas.height, c = this.config.rendering, s = this.scale;
-        g.clearRect(0, 0, w, h);
-        g.fillStyle = c.background;
-        g.fillRect(0, 0, w, h);
-        const [x, y] = this.screen({
-            x: -this.width / 2,
-            y: this.height / 2
-        });
-        g.strokeStyle = '#8095b788';
-        g.lineWidth = 2;
-        g.strokeRect(x, y, this.width * s, this.height * s);
-        for (const o of this.obstacles) {
-            const [x, y] = this.screen(o);
-            g.beginPath();
-            g.arc(x, y, o.r * s, 0, Math.PI * 2);
-            const gr = g.createRadialGradient(x - o.r * s * .3, y - o.r * s * .4, 0, x, y, o.r * s);
-            gr.addColorStop(0, '#8294af');
-            gr.addColorStop(1, '#243047');
-            g.fillStyle = gr;
-            g.fill();
-        }
-        const color = this.config.material.color;
-        if (c.surface) {
-            const l = this.lg, lw = this.layer.width, lh = this.layer.height, ratio = lw / w;
-            l.clearRect(0, 0, lw, lh);
-            l.fillStyle = 'rgba(255,255,255,.55)';
-            for (const p of this.particles) {
-                const [x, y] = this.screen(p);
-                l.beginPath();
-                l.arc(x * ratio, y * lh / h, Math.max(1, s * ratio * .22), 0, Math.PI * 2);
-                l.fill();
-            }
-            const img = l.getImageData(0, 0, lw, lh), b = img.data;
-            const rgb = [
-                1,
-                3,
-                5
-            ].map(i => {
-                return parseInt(color.slice(i, i + 2), 16);
-            });
-            for (let i = 0; i < b.length; i += 4) {
-                const alpha = b[i + 3];
-                if (alpha < 80) {
-                    b[i + 3] = 0;
-                    continue;
-                }
-                const above = i >= lw * 4 ? b[i - lw * 4 + 3] : 0;
-                const shine = above < 80 ? 65 : 0;
-                b[i] = Math.min(255, rgb[0] + shine);
-                b[i + 1] = Math.min(255, rgb[1] + shine);
-                b[i + 2] = Math.min(255, rgb[2] + shine);
-                b[i + 3] = Math.min(255, (alpha - 60) * 2) * c.opacity;
-            }
-            l.putImageData(img, 0, 0);
-            g.save();
-            g.shadowColor = color;
-            g.shadowBlur = c.glow * 12;
-            g.drawImage(this.layer, 0, 0, w, h);
-            g.restore();
-        }
-        else {
-            g.save();
-            g.globalAlpha = c.opacity;
-            g.fillStyle = color;
-            for (const p of this.particles) {
-                const [x, y] = this.screen(p);
-                g.beginPath();
-                g.arc(x, y, R * s, 0, Math.PI * 2);
-                g.fill();
-            }
-            g.restore();
-        }
-        g.fillStyle = '#aebed4';
-        g.font = `${Math.max(12, 14 * (devicePixelRatio || 1))}px sans-serif`;
-        g.fillText(`${this.particles.length} particles · ${Math.round(this.fps || 0)} FPS`, 12, h - 15);
+        this.graphics.render(this);
     }
     bindPointer() {
         const c = this.canvas;
         const pos = e => {
-            const r = c.getBoundingClientRect();
-            return {
-                x: ((e.clientX - r.left) * c.width / r.width - c.width / 2) / this.scale,
-                y: -((e.clientY - r.top) * c.height / r.height - c.height / 2) / this.scale
-            };
+            return this.graphics.pick(e, this);
         };
         this.handlers = {
             pointerdown: e => {
@@ -468,6 +442,7 @@ export class Simulator extends EventTarget {
                     ...pos(e),
                     vx: 0,
                     vy: 0,
+                    vz: 0,
                     id: e.pointerId
                 };
             },
@@ -480,7 +455,8 @@ export class Simulator extends EventTarget {
                     ...p,
                     id: m.id,
                     vx: clamp((p.x - m.x) * 20, -4, 4),
-                    vy: clamp((p.y - m.y) * 20, -4, 4)
+                    vy: clamp((p.y - m.y) * 20, -4, 4),
+                    vz: clamp((p.z - m.z) * 20, -4, 4)
                 };
             },
             pointerup: e => {
@@ -532,5 +508,226 @@ export class Simulator extends EventTarget {
             this.canvas.removeEventListener(k, v);
         }
         this.environment?.dispose?.(this);
+        this.graphics.dispose();
+    }
+}
+
+class WebGLView {
+    constructor(canvas) {
+        this.canvas = canvas;
+        this.renderer = new THREE.WebGLRenderer({
+            canvas,
+            alpha: true,
+            antialias: true
+        });
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        this.scene = new THREE.Scene();
+        const room = new RoomEnvironment();
+        const pmrem = new THREE.PMREMGenerator(this.renderer);
+        this.environmentMap = pmrem.fromScene(room, 0.04);
+        this.scene.environment = this.environmentMap.texture;
+        room.dispose();
+        pmrem.dispose();
+        this.perspective = new THREE.PerspectiveCamera(42, 1, 0.1, 200);
+        this.orthographic = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
+        this.camera = this.perspective;
+        this.scene.add(new THREE.HemisphereLight(0xdcecff, 0x38435b, 2));
+        for (const [x, y, z, intensity] of [[-8, 12, 10, 4], [8, 4, -10, 3]]) {
+            const light = new THREE.DirectionalLight(0xffffff, intensity);
+            light.position.set(x, y, z);
+            this.scene.add(light);
+        }
+        this.group = new THREE.Group();
+        this.scene.add(this.group);
+        this.matrix = new THREE.Matrix4();
+        this.raycaster = new THREE.Raycaster();
+        this.angle = 0;
+        this.last = performance.now();
+        this.frame = 0;
+        this.hud = document.createElement('div');
+        Object.assign(this.hud.style, {
+            position: 'fixed',
+            bottom: '12px',
+            left: '12px',
+            color: '#aebed4',
+            font: '13px system-ui',
+            pointerEvents: 'none'
+        });
+        document.body.append(this.hud);
+    }
+
+    clearGroup() {
+        for (const object of [...this.group.children]) {
+            object.geometry?.dispose();
+            object.material?.dispose();
+            this.group.remove(object);
+        }
+    }
+
+    rebuild(lab) {
+        this.clearGroup();
+        const depth = lab.config.view.mode === '3D' ? lab.depth : 0.02;
+        const box = new THREE.BoxGeometry(lab.width, lab.height, depth);
+        const edges = new THREE.EdgesGeometry(box);
+        box.dispose();
+        this.group.add(new THREE.LineSegments(edges, new THREE.LineBasicMaterial({
+            color: 0x7187a6,
+            transparent: true,
+            opacity: 0.5
+        })));
+        for (const obstacle of lab.obstacles) {
+            const mesh = new THREE.Mesh(
+                new THREE.SphereGeometry(obstacle.r, 24, 16),
+                new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.35 })
+            );
+            mesh.position.set(obstacle.x, obstacle.y, 0);
+            this.group.add(mesh);
+        }
+        this.drops = new THREE.InstancedMesh(
+            new THREE.SphereGeometry(R, 12, 8),
+            new THREE.MeshStandardMaterial(),
+            3000
+        );
+        this.drops.frustumCulled = false;
+        this.group.add(this.drops);
+        this.surface = null;
+        this.resolution = 0;
+        this.angle = 0;
+    }
+
+    resize() {
+        const width = Math.max(1, this.canvas.clientWidth);
+        const height = Math.max(1, this.canvas.clientHeight);
+        this.renderer.setSize(width, height, false);
+        this.aspect = width / height;
+    }
+
+    updateCamera(lab) {
+        const view = lab.config.view;
+        const now = performance.now();
+        const dt = Math.min(0.1, (now - this.last) / 1000);
+        this.last = now;
+        const threeD = view.mode === '3D';
+        if (threeD && view.orbit && !lab.pointer) {
+            this.angle += THREE.MathUtils.degToRad(view.orbitSpeed) * dt;
+        }
+        const angle = threeD ? this.angle : 0;
+        const tilt = threeD ? THREE.MathUtils.degToRad(view.tilt) : 0;
+        const aspect = this.aspect || 1;
+        const span = Math.max(lab.height + 2, (lab.width + 2) / aspect, threeD ? lab.depth + 2 : 0);
+        const distance = span * 1.65 / view.zoom;
+        this.camera = threeD && view.perspective ? this.perspective : this.orthographic;
+        this.perspective.aspect = aspect;
+        const half = span * 0.65 / view.zoom;
+        this.orthographic.left = -half * aspect;
+        this.orthographic.right = half * aspect;
+        this.orthographic.top = half;
+        this.orthographic.bottom = -half;
+        this.camera.position.set(
+            Math.sin(angle) * Math.cos(tilt) * distance,
+            Math.sin(tilt) * distance,
+            Math.cos(angle) * Math.cos(tilt) * distance
+        );
+        this.camera.lookAt(0, 0, 0);
+        this.camera.updateProjectionMatrix();
+        this.camera.updateMatrixWorld();
+    }
+
+    updateMaterial(material, lab) {
+        const config = lab.config;
+        material.color.set(config.material.color);
+        material.emissive.set(config.material.color);
+        material.emissiveIntensity = config.rendering.glow * 0.22;
+        material.roughness = config.rendering.roughness;
+        material.metalness = config.rendering.metalness;
+        material.opacity = config.rendering.opacity;
+        material.transparent = material.opacity < 1;
+    }
+
+    updateSurface(lab) {
+        const resolution = Math.round(lab.config.rendering.resolution);
+        if (!this.surface || resolution !== this.resolution) {
+            if (this.surface) {
+                this.group.remove(this.surface);
+                this.surface.geometry.dispose();
+                this.surface.material.dispose();
+            }
+            this.surface = new MarchingCubes(
+                resolution,
+                new THREE.MeshStandardMaterial(),
+                false,
+                false,
+                100000
+            );
+            this.surface.frustumCulled = false;
+            this.group.add(this.surface);
+            this.resolution = resolution;
+        }
+        const size = Math.max(lab.width, lab.height, lab.depth) + 2;
+        this.surface.scale.setScalar(size / 2);
+        this.surface.reset();
+        const strength = 92 * Math.pow(0.65 / size, 2);
+        for (const particle of lab.particles) {
+            this.surface.addBall(
+                particle.x / size + 0.5,
+                particle.y / size + 0.5,
+                particle.z / size + 0.5,
+                strength,
+                12
+            );
+        }
+        this.surface.update();
+        this.updateMaterial(this.surface.material, lab);
+        this.surface.visible = true;
+    }
+
+    render(lab) {
+        this.updateCamera(lab);
+        const background = lab.config.rendering.background;
+        const alpha = background === 'transparent' ? 0 : background.length === 9 ? parseInt(background.slice(7), 16) / 255 : 1;
+        this.renderer.setClearColor(background === 'transparent' ? 0 : background.slice(0, 7), alpha);
+        this.drops.visible = true;
+        if (lab.config.rendering.surface) {
+            this.updateSurface(lab);
+        }
+        else if (this.surface) {
+            this.surface.visible = false;
+        }
+        {
+            this.drops.count = Math.min(lab.particles.length, 3000);
+            for (let i = 0; i < this.drops.count; i++) {
+                const particle = lab.particles[i];
+                this.matrix.makeTranslation(particle.x, particle.y, particle.z);
+                this.drops.setMatrixAt(i, this.matrix);
+            }
+            this.drops.instanceMatrix.needsUpdate = true;
+            this.updateMaterial(this.drops.material, lab);
+        }
+        this.renderer.render(this.scene, this.camera);
+        this.hud.textContent = `${lab.config.view.mode} · ${lab.particles.length} particles · ${Math.round(lab.fps || 0)} FPS`;
+    }
+
+    pick(event, lab) {
+        const rect = this.canvas.getBoundingClientRect();
+        const pointer = new THREE.Vector2(
+            (event.clientX - rect.left) / rect.width * 2 - 1,
+            1 - (event.clientY - rect.top) / rect.height * 2
+        );
+        this.raycaster.setFromCamera(pointer, this.camera);
+        const normal = lab.config.view.mode === '3D' ? this.camera.getWorldDirection(new THREE.Vector3()) : new THREE.Vector3(0, 0, 1);
+        const plane = new THREE.Plane(normal, 0);
+        const point = this.raycaster.ray.intersectPlane(plane, new THREE.Vector3()) || new THREE.Vector3();
+        return {
+            x: point.x,
+            y: point.y,
+            z: lab.config.view.mode === '3D' ? point.z : 0
+        };
+    }
+
+    dispose() {
+        this.clearGroup();
+        this.environmentMap.dispose();
+        this.renderer.dispose();
+        this.hud.remove();
     }
 }

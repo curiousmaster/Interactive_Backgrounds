@@ -40,7 +40,18 @@ export const defaults = {
         preset: 'water',
         color: '#38bdf8'
     },
+    view: {
+        mode: '3D',
+        perspective: true,
+        orbit: true,
+        orbitSpeed: 8,
+        tilt: 20,
+        zoom: 1
+    },
     rendering: {
+        resolution: 40,
+        roughness: 0.18,
+        metalness: 0.15,
         background: '#080d19',
         glow: 0.7,
         surface: true,
@@ -76,6 +87,23 @@ const toggle = (path, label, section, capability, update = 'live') => {
     };
 };
 export const schema = [
+    {
+        path: 'view.mode',
+        label: 'Simulation dimensions',
+        section: 'View',
+        type: 'select',
+        options: ['2D', '3D'],
+        update: 'reset'
+    },
+    toggle('view.perspective', 'Perspective', 'View'),
+    toggle('view.orbit', 'Automatic orbit', 'View'),
+    range('view.orbitSpeed', 'Orbit speed (degrees/s)', 'View', 0, 30, 1),
+    range('view.tilt', 'Tilt', 'View', -60, 60, 1),
+    range('view.zoom', 'Zoom', 'View', .5, 3, .05),
+    range('rendering.resolution', 'Surface resolution', 'Rendering', 20, 48, 4),
+    range('rendering.roughness', 'Roughness', 'Rendering', 0, 1, .05),
+    range('rendering.metalness', 'Metalness', 'Rendering', 0, 1, .05),
+    range('chamber.depth', 'Depth', 'Chamber', 2, 12, 1, 'chamber', 'reset'),
     range('simulation.speed', 'Speed', 'Simulation', 0, 2, .05),
     range('simulation.maxParticles', 'Particle limit', 'Simulation', 200, 3000, 100),
     range('simulation.iterations', 'Solver iterations', 'Simulation', 1, 6, 1),
