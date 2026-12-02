@@ -174,12 +174,12 @@
       "bootstrapped": true
     },
     "liquid-laboratory": {
-      "sourceHash": "2b9804f5b0f1760f93703aa7734bbcf3629c81fb4c55fbbca566b571e1e5abaa",
+      "sourceHash": "d240d8f6f2897dba456bdab4fb3a4bb6fa98e488fe75770536c6f16b3b4c9738",
       "captureTime": 5500,
-      "score": 31.660794356877346,
-      "size": 7744,
-      "thumbnailHash": "fc7a5fa2d6c548e9f108ce20a619a362fa8f37ca673fca3cab35298b9bdca187",
-      "generatedAt": "2026-12-02T11:25:36.831Z"
+      "score": 31.653957792712333,
+      "size": 7740,
+      "thumbnailHash": "d5a05c39a5968f8042a4bfc0293af144fadc7213021369316ffc820a4959bfdc",
+      "generatedAt": "2026-12-02T11:44:35.056Z"
     },
     "living-atlas": {
       "sourceHash": "3cd39ddb80821cd8291aef9500ef54fb6591cb68ecdd623af854c91aee568353",
