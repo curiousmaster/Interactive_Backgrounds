@@ -71,6 +71,7 @@ export class Simulator extends EventTarget {
         this.paused = false;
         this.acc = 0;
         this.pointer = null;
+        this.contacts = new Map();
         this.bindPointer();
         this.resizeObserver = new ResizeObserver(() => {
             return this.resize();
@@ -157,6 +158,7 @@ export class Simulator extends EventTarget {
             this.config.material.color = m.color;
             this.config.physics.viscosity = m.viscosity;
             this.config.physics.tension = m.tension;
+            this.config.rendering.opacity = m.opacity;
         }
         if (s.update === 'reset') {
             this.reset();
@@ -196,7 +198,14 @@ export class Simulator extends EventTarget {
         if (data.environment !== this.environment.id) {
             await this.loadEnvironment(data.environment);
         }
+        const material = get(data.settings, 'material.preset');
+        if (material !== undefined) {
+            this.change('material.preset', material);
+        }
         for (const s of this.visibleSchema()) {
+            if (s.path === 'material.preset') {
+                continue;
+            }
             const v = get(data.settings, s.path);
             if (v !== undefined) {
                 this.change(s.path, v);
@@ -299,7 +308,7 @@ export class Simulator extends EventTarget {
         if (ps.length > c.simulation.maxParticles) {
             ps.splice(c.simulation.maxParticles);
         }
-        const m = this.pointer;
+        const m = c.interaction.enabled ? this.pointer : null;
         if (m && c.interaction.tool === 'add') {
             this.emit('pointer', 120, dt, () => {
                 return {
@@ -322,11 +331,35 @@ export class Simulator extends EventTarget {
             const tilt = THREE.MathUtils.degToRad(c.chamber.tilt + c.chamber.rocking * Math.sin(this.time * c.chamber.rockingSpeed * Math.PI * 2));
             p.vx += Math.sin(tilt) * c.physics.gravity * dt;
             p.vy -= Math.cos(tilt) * c.physics.gravity * dt;
-            if (m && c.interaction.tool === 'stir') {
-                const d = Math.hypot(p.x - m.x, p.y - m.y, p.z - m.z), f = Math.max(0, 1 - d / c.interaction.radius) * c.interaction.strength;
-                p.vx += m.vx * f * dt;
-                p.vy += m.vy * f * dt;
-                p.vz += m.vz * f * dt;
+            if (m) {
+                const dx = m.x - p.x;
+                const dy = m.y - p.y;
+                const dz = m.z - p.z;
+                const distance = Math.hypot(dx, dy, dz);
+                const weight = Math.pow(
+                    Math.max(0, 1 - distance / c.interaction.radius),
+                    c.interaction.falloff
+                );
+                const force = weight * c.interaction.strength * dt;
+                const tool = c.interaction.tool;
+                if (tool === 'stir') {
+                    const decay = Math.exp(-Math.max(0, performance.now() - m.time) / 100);
+                    p.vx += m.vx * force * decay;
+                    p.vy += m.vy * force * decay;
+                    p.vz += m.vz * force * decay;
+                }
+                else if (distance > 0.0001) {
+                    if (tool === 'attract' || tool === 'repel') {
+                        const direction = tool === 'attract' ? 1 : -1;
+                        p.vx += direction * dx / distance * force;
+                        p.vy += direction * dy / distance * force;
+                        p.vz += direction * dz / distance * force;
+                    }
+                    else if (tool === 'vortex') {
+                        p.vx -= dy / distance * force;
+                        p.vy += dx / distance * force;
+                    }
+                }
             }
             p.x += p.vx * dt;
             p.y += p.vy * dt;
@@ -430,47 +463,153 @@ export class Simulator extends EventTarget {
         this.graphics.render(this);
     }
     bindPointer() {
-        const c = this.canvas;
-        const pos = e => {
-            return this.graphics.pick(e, this);
+        const canvas = this.canvas;
+        const contacts = this.contacts;
+        const sample = event => {
+            return {
+                x: event.clientX,
+                y: event.clientY,
+                button: event.button,
+                type: event.pointerType
+            };
+        };
+        const fluid = event => {
+            const point = this.graphics.pick(event, this);
+            const previous = this.pointer;
+            const now = performance.now();
+            const dt = Math.max(0.008, (now - (previous?.time ?? now)) / 1000);
+            const sensitivity = event.pointerType === 'touch' ? this.config.interaction.touchSensitivity : 1;
+            const velocity = axis => {
+                if (!previous || previous.id !== event.pointerId) {
+                    return 0;
+                }
+                return clamp((point[axis] - previous[axis]) / dt * sensitivity, -12, 12);
+            };
+            this.pointer = {
+                ...point,
+                id: event.pointerId,
+                time: now,
+                vx: velocity('x'),
+                vy: velocity('y'),
+                vz: velocity('z')
+            };
+        };
+        const zoom = factor => {
+            this.config.view.zoom = clamp(this.config.view.zoom * factor, 0.5, 3);
+        };
+        const rotate = (dx, dy) => {
+            if (this.config.view.mode !== '3D') {
+                return;
+            }
+            const sensitivity = this.config.interaction.rotationSensitivity;
+            this.config.view.orbit = false;
+            this.graphics.angle -= dx * 0.008 * sensitivity;
+            this.config.view.tilt = clamp(this.config.view.tilt + dy * 0.3 * sensitivity, -60, 60);
+        };
+        const pan = (dx, dy) => {
+            const camera = this.graphics.camera;
+            const scale = this.graphics.cameraSpan / Math.max(1, canvas.clientHeight);
+            const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+            const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+            this.graphics.target.addScaledVector(right, -dx * scale);
+            this.graphics.target.addScaledVector(up, dy * scale);
+        };
+        const center = points => {
+            const result = { x: 0, y: 0 };
+            for (const point of points) {
+                result.x += point.x / points.length;
+                result.y += point.y / points.length;
+            }
+            return result;
+        };
+        const release = event => {
+            contacts.delete(event.pointerId);
+            this.pointer = null;
+            this.dispatchEvent(new Event('settings'));
         };
         this.handlers = {
-            pointerdown: e => {
-                if (this.pointer) {
+            pointerdown: event => {
+                if (!this.chamber) {
                     return;
                 }
-                c.setPointerCapture(e.pointerId);
-                this.pointer = {
-                    ...pos(e),
-                    vx: 0,
-                    vy: 0,
-                    vz: 0,
-                    id: e.pointerId
-                };
+                event.preventDefault();
+                contacts.set(event.pointerId, sample(event));
+                canvas.setPointerCapture(event.pointerId);
+                this.pointer = null;
+                if (contacts.size === 1 && event.button === 0 && this.config.interaction.enabled) {
+                    fluid(event);
+                }
             },
-            pointermove: e => {
-                if (this.pointer?.id !== e.pointerId) {
+            pointermove: event => {
+                if (!this.chamber) {
                     return;
                 }
-                const p = pos(e), m = this.pointer;
-                this.pointer = {
-                    ...p,
-                    id: m.id,
-                    vx: clamp((p.x - m.x) * 20, -4, 4),
-                    vy: clamp((p.y - m.y) * 20, -4, 4),
-                    vz: clamp((p.z - m.z) * 20, -4, 4)
-                };
+                const settings = this.config.interaction;
+                const previous = contacts.get(event.pointerId);
+                if (!previous) {
+                    if (!contacts.size && event.pointerType === 'mouse' && settings.enabled && settings.hover && ['stir', 'attract', 'repel', 'vortex'].includes(settings.tool)) {
+                        fluid(event);
+                    }
+                    return;
+                }
+                const before = [...contacts.values()];
+                const current = sample(event);
+                current.button = previous.button;
+                contacts.set(event.pointerId, current);
+                const after = [...contacts.values()];
+                const dx = current.x - previous.x;
+                const dy = current.y - previous.y;
+                if (contacts.size > 1 || previous.button !== 0) {
+                    this.pointer = null;
+                    if (!settings.cameraControls) {
+                        return;
+                    }
+                    if (contacts.size === 2) {
+                        const oldCenter = center(before);
+                        const newCenter = center(after);
+                        const oldDistance = Math.hypot(before[0].x - before[1].x, before[0].y - before[1].y);
+                        const newDistance = Math.hypot(after[0].x - after[1].x, after[0].y - after[1].y);
+                        if (oldDistance > 2 && newDistance > 2) {
+                            zoom(Math.pow(newDistance / oldDistance, settings.zoomSensitivity));
+                        }
+                        rotate(newCenter.x - oldCenter.x, newCenter.y - oldCenter.y);
+                    }
+                    else if (contacts.size >= 3 || previous.button === 1) {
+                        const oldCenter = center(before);
+                        const newCenter = center(after);
+                        pan(newCenter.x - oldCenter.x, newCenter.y - oldCenter.y);
+                    }
+                    else if (previous.button === 2) {
+                        rotate(dx, dy);
+                    }
+                }
+                else if (settings.enabled) {
+                    fluid(event);
+                }
             },
-            pointerup: e => {
-                if (this.pointer?.id === e.pointerId) {
+            pointerup: release,
+            pointercancel: release,
+            lostpointercapture: release,
+            pointerleave: () => {
+                if (!contacts.size) {
                     this.pointer = null;
                 }
+            },
+            contextmenu: event => {
+                event.preventDefault();
+            },
+            wheel: event => {
+                if (!this.config.interaction.cameraControls) {
+                    return;
+                }
+                event.preventDefault();
+                const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight : 1;
+                zoom(Math.exp(-event.deltaY * unit * 0.001 * this.config.interaction.zoomSensitivity));
+                this.dispatchEvent(new Event('settings'));
             }
         };
-        this.handlers.pointercancel = this.handlers.pointerup;
-        this.handlers.lostpointercapture = this.handlers.pointerup;
-        for (const [k, v] of Object.entries(this.handlers)) {
-            c.addEventListener(k, v);
+        for (const [name, handler] of Object.entries(this.handlers)) {
+            canvas.addEventListener(name, handler, { passive: false });
         }
     }
     start() {
@@ -547,6 +686,8 @@ class WebGLView {
         this.matrix = new THREE.Matrix4();
         this.raycaster = new THREE.Raycaster();
         this.angle = Math.PI / 4;
+        this.target = new THREE.Vector3();
+        this.cameraSpan = 10;
         this.last = performance.now();
         this.frame = 0;
         this.hud = document.createElement('div');
@@ -595,6 +736,7 @@ class WebGLView {
         this.surface = null;
         this.resolution = 0;
         this.angle = Math.PI / 4;
+        this.target.set(0, 0, 0);
     }
 
     resize() {
@@ -610,7 +752,7 @@ class WebGLView {
         const dt = Math.min(0.1, (now - this.last) / 1000);
         this.last = now;
         const threeD = view.mode === '3D';
-        if (threeD && view.orbit && !lab.pointer) {
+        if (threeD && view.orbit && !lab.pointer && !lab.contacts.size) {
             this.angle += THREE.MathUtils.degToRad(view.orbitSpeed) * dt;
         }
         const angle = threeD ? this.angle : 0;
@@ -630,7 +772,9 @@ class WebGLView {
             Math.sin(tilt) * distance,
             Math.cos(angle) * Math.cos(tilt) * distance
         );
-        this.camera.lookAt(0, 0, 0);
+        this.camera.position.add(this.target);
+        this.camera.lookAt(this.target);
+        this.cameraSpan = this.camera === this.perspective ? 2 * distance * Math.tan(THREE.MathUtils.degToRad(this.perspective.fov / 2)) : 2 * half;
         this.camera.updateProjectionMatrix();
         this.camera.updateMatrixWorld();
     }
@@ -643,11 +787,16 @@ class WebGLView {
         material.roughness = config.rendering.roughness;
         material.metalness = config.rendering.metalness;
         material.opacity = config.rendering.opacity;
-        material.transmission = config.view.mode === '2D' ? 0 : config.rendering.transmission * (1 - material.metalness);
+        // Alpha blending is used below full opacity to avoid the transmission pass overriding alpha.
+        material.transmission = config.view.mode === '2D' || material.opacity < 1 ? 0 : config.rendering.transmission * (1 - material.metalness);
         material.ior = config.rendering.ior;
         material.thickness = 0.35;
-        material.opacity = material.transmission > 0 ? 1 : config.rendering.opacity;
-        material.transparent = material.opacity < 1;
+        const transparent = material.opacity < 1;
+        if (material.transparent !== transparent) {
+            material.transparent = transparent;
+            material.needsUpdate = true;
+        }
+        material.depthWrite = !transparent;
         material.clippingPlanes = this.clipPlanes;
     }
 
@@ -725,6 +874,12 @@ class WebGLView {
             }
             this.drops.instanceMatrix.needsUpdate = true;
             this.updateMaterial(this.drops.material, lab);
+        }
+        if (lab.config.rendering.opacity === 0) {
+            this.drops.visible = false;
+            if (this.surface) {
+                this.surface.visible = false;
+            }
         }
         this.renderer.render(this.scene, this.camera);
         this.hud.textContent = `${lab.config.view.mode} · ${lab.particles.length} particles · ${Math.round(lab.fps || 0)} FPS`;

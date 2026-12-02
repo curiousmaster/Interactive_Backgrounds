@@ -4,22 +4,26 @@ export const materials = {
     water: {
         color: '#b6e4ed',
         viscosity: 0.035,
-        tension: 0.025
+        tension: 0.025,
+        opacity: 0.35
     },
     honey: {
         color: '#eaa52b',
         viscosity: 0.32,
-        tension: 0.07
+        tension: 0.07,
+        opacity: 0.80
     },
     mercury: {
         color: '#c6d3e2',
         viscosity: 0.015,
-        tension: 0.16
+        tension: 0.16,
+        opacity: 1.00
     },
     ink: {
         color: '#a855f7',
         viscosity: 0.06,
-        tension: 0.02
+        tension: 0.02,
+        opacity: 0.95
     }
 };
 export const defaults = {
@@ -55,7 +59,7 @@ export const defaults = {
         background: '#080d19',
         glow: 0,
         surface: true,
-        opacity: 1,
+        opacity: 0.35,
         transmission: 0.92,
         ior: 1.333
     },
@@ -89,8 +93,15 @@ export const defaults = {
         rockingSpeed: 1
     },
     interaction: {
+        enabled: true,
         radius: 1.2,
         strength: 12,
+        falloff: 1,
+        hover: false,
+        touchSensitivity: 1,
+        cameraControls: true,
+        zoomSensitivity: 1,
+        rotationSensitivity: 1,
         tool: 'stir'
     }
 };
@@ -194,7 +205,7 @@ export const schema = [
         type: 'text'
     },
     range('rendering.glow', 'Glow', 'Rendering', 0, 2, .05),
-    range('rendering.opacity', 'Opacity', 'Rendering', .1, 1, .05),
+    range('rendering.opacity', 'Fluid opacity', 'Material', 0, 1, .01),
     toggle('rendering.surface', 'Smooth surface', 'Rendering'),
     {
         path: 'interaction.tool',
@@ -203,10 +214,20 @@ export const schema = [
         type: 'select',
         options: [
             "stir",
+            "attract",
+            "repel",
+            "vortex",
             "add",
             "remove"
         ]
     },
+    toggle('interaction.enabled', 'Fluid interaction', 'Interaction'),
+    toggle('interaction.hover', 'Mouse hover interaction', 'Interaction'),
+    toggle('interaction.cameraControls', 'Camera controls', 'Interaction'),
+    range('interaction.falloff', 'Force falloff', 'Interaction', 0.5, 4, 0.1),
+    range('interaction.touchSensitivity', 'Touch sensitivity', 'Interaction', 0.2, 3, 0.1),
+    range('interaction.zoomSensitivity', 'Zoom sensitivity', 'Interaction', 0.2, 3, 0.1),
+    range('interaction.rotationSensitivity', 'Rotation sensitivity', 'Interaction', 0.2, 3, 0.1),
     range('interaction.radius', 'Tool radius', 'Interaction', .2, 3, .1),
     range('interaction.strength', 'Force', 'Interaction', 0, 30, 1),
     toggle('emitter.enabled', 'Enabled', 'Emitter', 'emitter'),
@@ -255,5 +276,8 @@ export function resolveSettings(id, overrides = {}) {
     }
 
     const config = merge(defaults, environmentDefaults[id]);
+    const selected = overrides.material?.preset ?? config.material.preset;
+    const material = materials[selected] ?? materials.water;
+    config.rendering.opacity = environmentDefaults[id].rendering?.opacity ?? material.opacity;
     return merge(config, overrides);
 }
