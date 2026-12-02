@@ -5,7 +5,7 @@ export const environmentDefaults = {
             width: 8,
             height: 4,
             opacity: 0.04,
-            renderMode: 'alpha'
+            renderMode: 'transmission'
         },
         view: {
             mode: '3D',
@@ -22,8 +22,8 @@ export const environmentDefaults = {
             width: 8,
             height: 6,
             glassThickness: 0.22,
-            glassRoughness: 0.035,
-            glassIOR: 1.5
+            glassRoughness: 0.015,
+            glassIOR: 1.52
         },
         emitter: {
             enabled: true,
@@ -135,6 +135,10 @@ export const environmentPresets = {
                     perspective: false,
                     orbit: false,
                     tilt: 0
+                },
+                chamber: {
+                    renderMode: 'alpha',
+                    edges: true
                 }
             }
         },

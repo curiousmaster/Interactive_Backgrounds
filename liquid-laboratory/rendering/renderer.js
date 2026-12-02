@@ -29,6 +29,7 @@ export class WebGLView {
         this.lightingToken = 0;
         this.requestedMap = null;
         this.loadedMap = null;
+        this.backgroundTexture = null;
         this.lightingError = '';
         this.perspective = new THREE.PerspectiveCamera(42, 1, 0.1, 200);
         this.orthographic = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
@@ -101,6 +102,9 @@ export class WebGLView {
             this.scene.environment = this.environmentMap.texture;
             this.loadedMap?.dispose();
             this.loadedMap = null;
+            this.scene.background = null;
+            this.backgroundTexture?.dispose();
+            this.backgroundTexture = null;
             return;
         }
         let texture;
@@ -116,12 +120,19 @@ export class WebGLView {
             const target = generator.fromEquirectangular(texture);
             this.loadedMap?.dispose();
             this.loadedMap = target;
+            this.scene.background = null;
+            this.backgroundTexture?.dispose();
+            this.backgroundTexture = texture;
+            texture = null;
             this.lightingError = '';
         }
         catch (error) {
             if (token === this.lightingToken) {
                 this.loadedMap?.dispose();
                 this.loadedMap = null;
+                this.scene.background = null;
+                this.backgroundTexture?.dispose();
+                this.backgroundTexture = null;
                 this.lightingError = `Environment map: ${error.message}`;
                 console.warn(this.lightingError);
             }
@@ -142,13 +153,26 @@ export class WebGLView {
             : null;
         this.scene.environmentIntensity = lighting.intensity;
         this.scene.environmentRotation.y = THREE.MathUtils.degToRad(lighting.rotation);
+        this.scene.background = lighting.showBackground ? this.backgroundTexture : null;
+        this.scene.backgroundRotation.y = this.scene.environmentRotation.y;
+        this.scene.backgroundIntensity = lighting.backgroundIntensity;
+        this.scene.backgroundBlurriness = lighting.backgroundBlurriness;
         this.ambientLight.intensity = lighting.ambient;
         this.directLights[0].intensity = lighting.key;
         this.directLights[1].intensity = lighting.fill;
         this.renderer.toneMappingExposure = lighting.exposure;
         for (const object of this.group.children) {
             if (object.userData.chamberGlass) {
-                object.material.envMapIntensity = lab.config.chamber.reflection;
+                const material = object.material;
+                const map = this.scene.environment;
+                if (material.envMap !== map) {
+                    material.envMap = map;
+                    material.needsUpdate = true;
+                }
+                material.envMapIntensity = lighting.enabled
+                    ? lighting.intensity * lab.config.chamber.reflection
+                    : 0;
+                material.envMapRotation.y = this.scene.environmentRotation.y;
             }
         }
     }
@@ -417,6 +441,7 @@ export class WebGLView {
         this.clearGroup();
         this.lightingToken++;
         this.loadedMap?.dispose();
+        this.backgroundTexture?.dispose();
         this.environmentMap.dispose();
         this.renderer.dispose();
         this.hud.remove();

@@ -130,12 +130,14 @@ export class Chamber {
             metalness: c.metalness,
             ior: c.glassIOR,
             thickness: c.glassThickness,
+            attenuationDistance: c.attenuationDistance,
+            dispersion: c.renderMode === 'transmission' ? c.dispersion : 0,
             envMapIntensity: c.reflection,
             transmission: c.renderMode === 'transmission' ? c.transmission : 0,
-            transparent: c.renderMode !== 'transmission' || c.opacity < 1,
+            transparent: c.renderMode !== 'transmission',
             opacity: c.renderMode === 'transmission' ? 1 : c.opacity,
             depthWrite: false,
-            side: THREE.DoubleSide
+            side: c.renderMode === 'transmission' ? THREE.FrontSide : THREE.DoubleSide
         });
         const add = (geometry, x = 0, y = 0, z = 0) => {
             const mesh = new THREE.Mesh(geometry, material.clone());
