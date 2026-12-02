@@ -182,7 +182,7 @@ export class WebGLView {
         this.scene.background = lighting.showBackground ? this.backgroundTexture : null;
         this.scene.backgroundRotation.y = this.scene.environmentRotation.y;
         this.scene.backgroundIntensity = lighting.backgroundIntensity;
-        this.scene.backgroundBlurriness = lighting.backgroundBlurriness;
+        this.scene.backgroundBlurriness = Math.max( 0.001, lighting.backgroundBlurriness );
         this.ambientLight.intensity = lighting.ambient;
         this.directLights[0].intensity = lighting.key;
         this.directLights[1].intensity = lighting.fill;
