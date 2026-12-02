@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { MarchingCubes } from 'three/addons/objects/MarchingCubes.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { PoolRenderer } from './heightfield-renderer.js';
 
 const R = 0.105;
@@ -164,6 +168,18 @@ export class WebGLView {
         for (const object of this.group.children) {
             if (object.userData.chamberGlass) {
                 const material = object.material;
+                if (lab.environment.id === 'ferrofluid') {
+                    const physical = lab.config.magnetic.glassRefraction
+                        && lab.config.chamber.renderMode === 'transmission';
+                    const transmission = physical ? lab.config.chamber.transmission : 0;
+                    if (material.transmission !== transmission || material.transparent === physical) {
+                        material.transmission = transmission;
+                        material.transparent = !physical;
+                        material.opacity = physical ? 1 : lab.config.chamber.opacity;
+                        material.side = physical ? THREE.FrontSide : THREE.DoubleSide;
+                        material.needsUpdate = true;
+                    }
+                }
                 const map = this.scene.environment;
                 if (material.envMap !== map) {
                     material.envMap = map;
@@ -371,6 +387,32 @@ export class WebGLView {
         this.surface.visible = true;
     }
 
+    renderMacro(lab) {
+        if (!this.composer) {
+            this.composer = new EffectComposer(this.renderer);
+            this.macroRender = new RenderPass(this.scene, this.camera);
+            this.macroBokeh = new BokehPass(this.scene, this.camera, {
+                focus: 10, aperture: 0.001, maxblur: 0.01
+            });
+            this.composer.addPass(this.macroRender);
+            this.composer.addPass(this.macroBokeh);
+            this.composer.addPass(new OutputPass());
+        }
+        const size = this.renderer.getSize(new THREE.Vector2());
+        if (!this.macroSize || !this.macroSize.equals(size)) {
+            this.composer.setSize(size.x, size.y);
+            this.macroSize = size.clone();
+        }
+        this.macroRender.camera = this.camera;
+        this.macroBokeh.camera = this.camera;
+        const m = lab.config.magnetic;
+        this.macroBokeh.uniforms.focus.value = this.camera.position.distanceTo(this.target)
+            + (m.focus - 0.5) * lab.width;
+        this.macroBokeh.uniforms.aperture.value = m.aperture * 0.008;
+        this.macroBokeh.uniforms.maxblur.value = m.aperture * 0.025;
+        this.composer.render();
+    }
+
     render(lab) {
         this.updateCamera(lab);
         this.updateLighting(lab);
@@ -379,7 +421,12 @@ export class WebGLView {
         this.renderer.setClearColor(background === 'transparent' ? 0 : background.slice(0, 7), alpha);
         if (lab.pool) {
             this.poolView.render(lab);
-            this.renderer.render(this.scene, this.camera);
+            const magnetic = lab.environment.id === 'ferrofluid';
+            if (magnetic && lab.config.magnetic.macro) {
+                this.renderMacro(lab);
+            } else {
+                this.renderer.render(this.scene, this.camera);
+            }
             this.hud.textContent = `GPU heightfield · ${Math.round(lab.fps || 0)} FPS`;
             return;
         }
@@ -443,6 +490,12 @@ export class WebGLView {
         this.loadedMap?.dispose();
         this.backgroundTexture?.dispose();
         this.environmentMap.dispose();
+        if (this.composer) {
+            for (const pass of this.composer.passes) {
+                pass.dispose?.();
+            }
+            this.composer.dispose();
+        }
         this.renderer.dispose();
         this.hud.remove();
     }

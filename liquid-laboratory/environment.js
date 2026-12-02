@@ -45,7 +45,20 @@ export const defaults = {
         speed: 0.24,
         pulse: 0.22,
         response: 8,
-        smoothing: 0.12
+        smoothing: 0.12,
+        organic: 0.45,
+        conserveVolume: true,
+        shadows: 0.75,
+        occlusion: 0.65,
+        reflectiveCaustics: 0.4,
+        fieldLines: false,
+        showMagnets: false,
+        magnetElevation: -0.5,
+        choreography: 'continuous',
+        macro: false,
+        focus: 0.5,
+        aperture: 0.45,
+        glassRefraction: true
     },
     pool: {
         resolution: '256',
@@ -228,6 +241,19 @@ const chamberFields = [
     return { ...field, section: 'Chamber', capability: 'chamber', update: field.subsection === 'Movement' ? 'live' : 'reset' };
 });
 export const schema = [
+    { ...range('magnetic.organic', 'Organic deformation', 'Magnetics', 0, 1, 0.05, 'magnetic'), subsection: 'Surface' },
+    { ...range('magnetic.shadows', 'Self-shadowing', 'Magnetics', 0, 1, 0.05, 'magnetic'), subsection: 'Optics' },
+    { ...range('magnetic.occlusion', 'Ambient occlusion', 'Magnetics', 0, 1, 0.05, 'magnetic'), subsection: 'Optics' },
+    { ...range('magnetic.reflectiveCaustics', 'Reflective caustics', 'Magnetics', 0, 2, 0.05, 'magnetic'), subsection: 'Optics' },
+    { ...range('magnetic.magnetElevation', 'Magnet elevation', 'Magnetics', -2, 2, 0.05, 'magnetic'), subsection: 'Visualization' },
+    { ...range('magnetic.focus', 'Focal distance', 'Magnetics', 0, 1, 0.01, 'magnetic'), subsection: 'Macro Photography' },
+    { ...range('magnetic.aperture', 'Aperture blur', 'Magnetics', 0, 1, 0.05, 'magnetic'), subsection: 'Macro Photography' },
+    { ...toggle('magnetic.conserveVolume', 'Conserve volume', 'Magnetics', 'magnetic'), subsection: 'Surface' },
+    { ...toggle('magnetic.fieldLines', 'Field lines', 'Magnetics', 'magnetic'), subsection: 'Visualization' },
+    { ...toggle('magnetic.showMagnets', 'Visible electromagnets', 'Magnetics', 'magnetic'), subsection: 'Visualization' },
+    { ...toggle('magnetic.macro', 'Macro photography', 'Magnetics', 'magnetic'), subsection: 'Macro Photography' },
+    { ...toggle('magnetic.glassRefraction', 'Glass refraction', 'Magnetics', 'magnetic'), subsection: 'Optics' },
+    { path: 'magnetic.choreography', label: 'Choreography', section: 'Magnetics', subsection: 'Movement', type: 'select', options: ['continuous', 'pulse', 'sweep', 'sequence'], capability: 'magnetic' },
     toggle('magnetic.enabled', 'Magnetic field', 'Magnetics', 'magnetic'),
     { path: 'magnetic.pattern', label: 'Magnet arrangement', section: 'Magnetics', type: 'select', options: ['orbit', 'ring', 'single', 'grid'], capability: 'magnetic' },
     range('magnetic.count', 'Magnet count', 'Magnetics', 1, 8, 1, 'magnetic'),

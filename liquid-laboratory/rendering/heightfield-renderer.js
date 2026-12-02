@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MagneticEffects } from './magnetic-effects.js';
 import { Caustics } from './caustics.js';
 import { causticsSampling } from '../shaders/caustics.js';
 import { waterVertex, waterFragment } from '../shaders/water.js';
@@ -7,6 +8,7 @@ export class PoolRenderer {
     constructor(view, lab) {
         this.view = view;
         this.caustics = new Caustics(view);
+        this.magneticEffects = lab.environment.id === 'ferrofluid' ? new MagneticEffects(view, lab) : null;
         const segments = lab.environment.id === 'ferrofluid' ? Math.min(lab.pool.size, 384) : 128;
         const geometry = new THREE.PlaneGeometry(lab.width, lab.depth, segments, segments);
         geometry.rotateX(-Math.PI / 2);
@@ -30,6 +32,10 @@ export class PoolRenderer {
                 reflection: { value: 1 },
                 metalness: { value: 0 },
                 opaqueDielectric: { value: false },
+                magneticShadow: { value: 0 },
+                magneticAO: { value: 0 },
+                keyDirection: { value: new THREE.Vector3(0, 1, 0) },
+                keyIntensity: { value: 0 },
                 intensity: { value: 1 },
                 rotation: { value: 0 },
                 causticMap: { value: this.caustics.fallback },
@@ -180,6 +186,10 @@ export class PoolRenderer {
         u.reflection.value = c.rendering.reflection;
         u.metalness.value = c.rendering.metalness;
         u.opaqueDielectric.value = lab.environment.id === 'ferrofluid';
+        u.magneticShadow.value = c.magnetic.shadows;
+        u.magneticAO.value = c.magnetic.occlusion;
+        u.keyDirection.value.copy(this.view.directLights[0].position).normalize();
+        u.keyIntensity.value = c.lighting.key;
         u.intensity.value = c.lighting.enabled ? c.lighting.intensity : 0;
         u.rotation.value = THREE.MathUtils.degToRad(c.lighting.rotation);
         u.absorption.value = c.rendering.absorptionDistance;
@@ -188,6 +198,7 @@ export class PoolRenderer {
             u.backgroundColor.value.copy(this.view.scene.background);
         }
         this.mesh.position.y = this.level(lab);
+        this.magneticEffects?.update(lab, this.mesh.position.y);
         const depth = lab.height * c.pool.fill;
         const opaque = c.rendering.metalness >= 0.99 || c.rendering.opacity >= 0.999;
         u.roughness.value = c.rendering.roughness;
@@ -232,6 +243,7 @@ export class PoolRenderer {
 
     dispose() {
         this.caustics.dispose();
+        this.magneticEffects?.dispose();
         this.view.group.remove(this.mesh);
         this.mesh.geometry.dispose();
         this.material.dispose();

@@ -31,6 +31,10 @@ export const waterFragment = `
     uniform float reflection;
     uniform float metalness;
     uniform bool opaqueDielectric;
+    uniform float magneticShadow;
+    uniform float magneticAO;
+    uniform vec3 keyDirection;
+    uniform float keyIntensity;
     uniform float intensity;
     uniform float rotation;
     ${causticsSampling}
@@ -64,6 +68,35 @@ export const waterFragment = `
             -z / (2.0 * texel.y * dimensions.y)));
     }
 
+    float surfaceVisibility(vec3 direction) {
+        if (direction.y <= 0.0) {
+            return 0.0;
+        }
+        float visibility = 1.0;
+        float base = heightAt(vUv);
+        for (int i = 1; i <= 20; i++) {
+            float distance = float(i) * 0.055;
+            vec2 uv = vUv + direction.xz * distance / dimensions;
+            if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
+                break;
+            }
+            float obstruction = heightAt(uv) - base - direction.y * distance;
+            visibility = min(visibility, 1.0 - smoothstep(0.015, 0.08, obstruction));
+        }
+        return visibility;
+    }
+
+    float ambientVisibility() {
+        float obstruction = 0.0;
+        float base = heightAt(vUv);
+        for (int i = 0; i < 8; i++) {
+            float angle = float(i) * 0.785398;
+            vec2 offset = vec2(cos(angle), sin(angle)) * 0.18 / dimensions;
+            obstruction += smoothstep(0.02, 0.24, heightAt(vUv + offset) - base);
+        }
+        return 1.0 - obstruction / 8.0;
+    }
+
     vec3 environmentColor(vec3 ray) {
         float c = cos(rotation);
         float s = sin(rotation);
@@ -84,8 +117,19 @@ export const waterFragment = `
             n = -n;
         }
         vec3 reflected = reflect(-eye, n);
+        float ao = 1.0;
+        float shadow = 1.0;
+        if (opaqueDielectric) {
+            ao = mix(1.0, ambientVisibility(), magneticAO);
+            shadow = mix(1.0, surfaceVisibility(keyDirection), magneticShadow);
+        }
+        float highlight = pow(max(dot(n, normalize(eye + keyDirection)), 0.0),
+            mix(180.0, 12.0, roughness)) * keyIntensity * shadow;
         if (metalness >= 0.99) {
-            vec3 silver = environmentColor(reflected) * reflection * tint;
+            vec3 silver = environmentColor(reflected) * reflection * tint * ao;
+            if (opaqueDielectric) {
+                silver += tint * highlight * 0.2;
+            }
             gl_FragColor = vec4(silver, 1.0);
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
@@ -97,7 +141,8 @@ export const waterFragment = `
             float fresnel = f0 + (1.0 - f0) * pow(1.0 - facing, 5.0);
             vec3 specular = environmentColor(reflected) * reflection;
             vec3 diffuse = tint * environmentColor(n) * 0.35;
-            vec3 color = mix(diffuse, specular, fresnel);
+            vec3 color = mix(diffuse * ao, specular * mix(ao, 1.0, 0.4), fresnel)
+                + vec3(highlight * 0.08);
             gl_FragColor = vec4(color, 1.0);
             #include <tonemapping_fragment>
             #include <colorspace_fragment>

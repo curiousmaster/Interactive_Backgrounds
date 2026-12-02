@@ -18,7 +18,10 @@ export class MagneticField extends Heightfield {
             stepTime: { value: 0 },
             pointerField: { value: new THREE.Vector3() },
             pointerRadius: { value: 1 },
-            bounds: { value: new THREE.Vector2() }
+            bounds: { value: new THREE.Vector2() },
+            organic: { value: 0 },
+            conserveVolume: { value: true },
+            elevation: { value: 0 }
         });
     }
 
@@ -44,7 +47,16 @@ export class MagneticField extends Heightfield {
                 x = (i % 3 - 1) * extent * 0.85;
                 z = (Math.floor(i / 3) - 1) * extent * 0.85;
             }
-            const strength = m.strength * (1 + m.pulse * Math.sin(time * 2 + phase));
+            let envelope = 1;
+            if (m.choreography === 'pulse') {
+                envelope = 0.5 + 0.5 * Math.sin(time * 1.5);
+            } else if (m.choreography === 'sweep') {
+                x = extent * Math.sin(time * 0.6 + phase);
+                z = extent * Math.cos(phase);
+            } else if (m.choreography === 'sequence') {
+                envelope = Math.pow(0.5 + 0.5 * Math.cos(time - phase), 3);
+            }
+            const strength = m.strength * envelope * (1 + m.pulse * Math.sin(time * 2 + phase));
             u.poles.value[i].set(x, z, strength);
         }
         u.dimensions.value.set(lab.width, lab.depth);
@@ -54,6 +66,10 @@ export class MagneticField extends Heightfield {
         u.sharpness.value = m.sharpness;
         u.response.value = m.response;
         u.smoothing.value = m.smoothing;
+        u.organic.value = m.organic;
+        u.conserveVolume.value = m.conserveVolume;
+        u.elevation.value = m.magnetElevation;
+        u.time.value = time;
         u.bounds.value.set(-lab.height * c.pool.fill * 0.8, lab.height * (1 - c.pool.fill) * 0.85);
         const p = c.interaction.enabled ? lab.pointer : null;
         u.pointerField.value.set(0, 0, 0);
