@@ -288,7 +288,7 @@
             try {
                 if (!environmentCatalog.some(x=>x.file===r.file)) throw Error('Image missing from manifest: '+r.file);
                 const ext=r.file.split('.').pop().toLowerCase();
-                const url='./environments/'+encodeURIComponent(r.file);
+                const url='../environments/'+encodeURIComponent(r.file);
                 texture=await (ext==='hdr'?new RGBELoader():ext==='exr'?new EXRLoader():new T.TextureLoader()).loadAsync(url);
                 if(token!==generation) return;
                 if(!['hdr','exr'].includes(ext)) {
@@ -352,7 +352,7 @@
             try {
                 if(!environmentCatalog.some(x=>x.file===file))throw Error('Background missing from manifest: '+file);
                 const ext=file.split('.').pop().toLowerCase();
-                tex=await (ext==='hdr'?new RGBELoader():ext==='exr'?new EXRLoader():new T.TextureLoader()).loadAsync('./environments/'+encodeURIComponent(file));
+                tex=await (ext==='hdr'?new RGBELoader():ext==='exr'?new EXRLoader():new T.TextureLoader()).loadAsync('../environments/'+encodeURIComponent(file));
                 if(token!==bgToken){tex.dispose();return;}
                 if(!['hdr','exr'].includes(ext))tex.colorSpace=T.SRGBColorSpace;
                 tex.wrapS=T.RepeatWrapping; tex.wrapT=T.ClampToEdgeWrapping; tex.needsUpdate=true;
