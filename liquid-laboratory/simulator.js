@@ -1,5 +1,6 @@
 import { SpatialGrid, stepParticles } from './physics/particle.js';
 import { Heightfield } from './physics/heightfield.js';
+import { MagneticField } from './physics/magnetic-field.js';
 import { WebGLView } from './rendering/renderer.js';
 import { Chamber } from './chamber.js';
 import * as THREE from 'three';
@@ -95,6 +96,14 @@ export class Simulator extends EventTarget {
     }
     visibleSchema() {
         return schema.filter(s => {
+            if (this.environment.id === 'ferrofluid') {
+                if (['pool.waveSpeed', 'pool.damping', 'pool.rain', 'pool.waves', 'material.preset', 'rendering.opacity', 'rendering.transmission'].includes(s.path) || s.subsection === 'Caustics') {
+                    return false;
+                }
+                if (s.path === 'rendering.roughness') {
+                    return true;
+                }
+            }
             if (this.environment.engine === 'heightfield') {
                 if (['view.mode', 'simulation.maxParticles', 'simulation.iterations', 'rendering.surface', 'rendering.resolution', 'rendering.surfaceRate', 'rendering.adaptive', 'rendering.opticalMode', 'rendering.thickness', 'rendering.glow', 'rendering.roughness', 'interaction.falloff', 'lighting.ambient', 'lighting.key', 'lighting.fill'].includes(s.path) || s.subsection === 'Collision Physics' || s.subsection === 'Movement') {
                     return false;
@@ -158,9 +167,9 @@ export class Simulator extends EventTarget {
             this.config.physics.viscosity = m.viscosity;
             this.config.physics.tension = m.tension;
             this.config.rendering.opacity = m.opacity;
-            this.config.rendering.roughness = value === 'mercury' ? 0.06 : 0.025;
+            this.config.rendering.roughness = value === 'ferrofluid' ? 0.075 : value === 'mercury' ? 0.06 : 0.025;
             this.config.rendering.metalness = value === 'mercury' ? 1 : 0;
-            this.config.rendering.transmission = value === 'mercury' || value === 'ink' ? 0 : 1;
+            this.config.rendering.transmission = ['mercury', 'ink', 'ferrofluid'].includes(value) ? 0 : 1;
         }
         if (s.update === 'reset') {
             this.reset();
@@ -180,7 +189,8 @@ export class Simulator extends EventTarget {
         this.chamber = new Chamber(this.config.chamber, this.config.view.mode === '2D');
         this.setBounds(this.chamber.width, this.chamber.height, this.chamber.depth);
         if (this.environment.engine === 'heightfield') {
-            this.pool = new Heightfield(this.graphics.renderer, this.config.pool.resolution);
+            const Solver = this.environment.id === 'ferrofluid' ? MagneticField : Heightfield;
+            this.pool = new Solver(this.graphics.renderer, this.config.pool.resolution);
         }
         this.environment.initialize(this);
         this.graphics.rebuild(this);
@@ -513,4 +523,3 @@ export class Simulator extends EventTarget {
         this.graphics.dispose();
     }
 }
-

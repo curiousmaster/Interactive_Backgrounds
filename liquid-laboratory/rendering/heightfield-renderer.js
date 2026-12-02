@@ -7,7 +7,8 @@ export class PoolRenderer {
     constructor(view, lab) {
         this.view = view;
         this.caustics = new Caustics(view);
-        const geometry = new THREE.PlaneGeometry(lab.width, lab.depth, 128, 128);
+        const segments = lab.environment.id === 'ferrofluid' ? Math.min(lab.pool.size, 384) : 128;
+        const geometry = new THREE.PlaneGeometry(lab.width, lab.depth, segments, segments);
         geometry.rotateX(-Math.PI / 2);
         const uv = geometry.attributes.uv;
         for (let i = 0; i < uv.count; i++) {
@@ -28,6 +29,7 @@ export class PoolRenderer {
                 transmission: { value: 1 },
                 reflection: { value: 1 },
                 metalness: { value: 0 },
+                opaqueDielectric: { value: false },
                 intensity: { value: 1 },
                 rotation: { value: 0 },
                 causticMap: { value: this.caustics.fallback },
@@ -123,8 +125,8 @@ export class PoolRenderer {
             const coordinates = [];
             const weights = [];
             const indices = [];
-            for (let i = 0; i <= 128; i++) {
-                const t = i / 128;
+            for (let i = 0; i <= segments; i++) {
+                const t = i / segments;
                 const x = THREE.MathUtils.lerp(start[0], end[0], t);
                 const z = THREE.MathUtils.lerp(start[1], end[1], t);
                 for (let row = 0; row < 2; row++) {
@@ -132,7 +134,7 @@ export class PoolRenderer {
                     coordinates.push(x, z);
                     weights.push(row);
                 }
-                if (i < 128) {
+                if (i < segments) {
                     const j = i * 2;
                     indices.push(j, j + 1, j + 2, j + 1, j + 3, j + 2);
                 }
@@ -177,6 +179,7 @@ export class PoolRenderer {
         u.transmission.value = c.rendering.transmission;
         u.reflection.value = c.rendering.reflection;
         u.metalness.value = c.rendering.metalness;
+        u.opaqueDielectric.value = lab.environment.id === 'ferrofluid';
         u.intensity.value = c.lighting.enabled ? c.lighting.intensity : 0;
         u.rotation.value = THREE.MathUtils.degToRad(c.lighting.rotation);
         u.absorption.value = c.rendering.absorptionDistance;

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { fullscreenVertex, waveFragment } from '../shaders/heightfield.js';
 
 export class Heightfield {
-    constructor(renderer, resolution) {
+    constructor(renderer, resolution, fragment = waveFragment) {
         this.renderer = renderer;
         this.size = Number(resolution);
         if (!renderer.extensions.has('EXT_color_buffer_float')) {
@@ -21,7 +21,7 @@ export class Heightfield {
         this.camera = new THREE.Camera();
         this.material = new THREE.ShaderMaterial({
             vertexShader: fullscreenVertex,
-            fragmentShader: waveFragment,
+            fragmentShader: fragment,
             depthTest: false,
             depthWrite: false,
             uniforms: {

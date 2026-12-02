@@ -1,4 +1,25 @@
 export const environmentDefaults = {
+    ferrofluid: {
+        material: { preset: 'ferrofluid' },
+        chamber: {
+            type: 'square',
+            width: 8,
+            height: 2.8,
+            opacity: 0.04,
+            renderMode: 'transmission'
+        },
+        pool: {
+            resolution: '512',
+            fill: 0.30,
+            rain: 0,
+            waves: 0,
+            meniscus: 0.008
+        },
+        view: { mode: '3D', tilt: 48, orbit: true, orbitSpeed: 3 },
+        rendering: { roughness: 0.075, ior: 1.7, background: '#090b10' },
+        lighting: { intensity: 1.8, caustics: { enabled: false } },
+        interaction: { radius: 1.3, strength: 18, hover: true, tool: 'attract' }
+    },
     'water-pool': {
         chamber: {
             type: 'square',
@@ -39,6 +60,33 @@ export const environmentDefaults = {
 };
 
 export const environmentPresets = {
+    ferrofluid: {
+        obsidian: { name: 'Obsidian Bloom', settings: {} },
+        crown: {
+            name: 'Magnetic Crown',
+            settings: { magnetic: { pattern: 'ring', count: 8, spacing: 0.62, strength: 2.1 } }
+        },
+        needle: {
+            name: 'Needle Forest',
+            settings: { magnetic: { pattern: 'grid', count: 8, spacing: 0.36, sharpness: 3.2 } }
+        },
+        single: {
+            name: 'Single Pole',
+            settings: { magnetic: { pattern: 'single', radius: 2.4, strength: 2.4, pulse: 0.1 } }
+        },
+        copper: {
+            name: 'Copper Sculpture',
+            settings: { material: { color: '#55301d' }, rendering: { metalness: 1, roughness: 0.12 } }
+        },
+        silver: {
+            name: 'Liquid Chrome',
+            settings: { material: { color: '#c4ccd8' }, rendering: { metalness: 1, roughness: 0.045 } }
+        },
+        calm: {
+            name: 'Interactive Stillness',
+            settings: { magnetic: { strength: 0, pulse: 0 } }
+        }
+    },
     'water-pool': {
         clear: {
             name: 'Crystal Clear',

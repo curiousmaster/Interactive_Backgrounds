@@ -30,6 +30,7 @@ export const waterFragment = `
     uniform float transmission;
     uniform float reflection;
     uniform float metalness;
+    uniform bool opaqueDielectric;
     uniform float intensity;
     uniform float rotation;
     ${causticsSampling}
@@ -86,6 +87,18 @@ export const waterFragment = `
         if (metalness >= 0.99) {
             vec3 silver = environmentColor(reflected) * reflection * tint;
             gl_FragColor = vec4(silver, 1.0);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+            return;
+        }
+        if (opaqueDielectric) {
+            float f0 = pow((ior - 1.0) / (ior + 1.0), 2.0);
+            float facing = max(dot(n, eye), 0.0);
+            float fresnel = f0 + (1.0 - f0) * pow(1.0 - facing, 5.0);
+            vec3 specular = environmentColor(reflected) * reflection;
+            vec3 diffuse = tint * environmentColor(n) * 0.35;
+            vec3 color = mix(diffuse, specular, fresnel);
+            gl_FragColor = vec4(color, 1.0);
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
             return;

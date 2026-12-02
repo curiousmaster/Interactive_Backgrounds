@@ -15,6 +15,13 @@
             "file": "simulations/water-pool.js",
             "description": "GPU wave simulation with custom water optics.",
             "enabled": true
+        },
+        {
+            "id": "ferrofluid",
+            "name": "Ferrofluid Laboratory",
+            "file": "simulations/ferrofluid.js",
+            "description": "Interactive magnetic liquid with GPU surface instability and glossy optical reflections.",
+            "enabled": true
         }
     ]
 }

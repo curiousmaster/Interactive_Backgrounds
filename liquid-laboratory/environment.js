@@ -1,6 +1,12 @@
 import { environmentDefaults } from './settings.js';
 
 export const materials = {
+    ferrofluid: {
+        color: '#17191e',
+        viscosity: 0.18,
+        tension: 0.09,
+        opacity: 1
+    },
     water: {
         color: '#f7fcff',
         viscosity: 0.012,
@@ -27,6 +33,20 @@ export const materials = {
     }
 };
 export const defaults = {
+    magnetic: {
+        enabled: true,
+        pattern: 'orbit',
+        count: 3,
+        strength: 1.65,
+        radius: 1.55,
+        spacing: 0.48,
+        threshold: 0.24,
+        sharpness: 2.4,
+        speed: 0.24,
+        pulse: 0.22,
+        response: 8,
+        smoothing: 0.12
+    },
     pool: {
         resolution: '256',
         fill: 0.45,
@@ -208,6 +228,18 @@ const chamberFields = [
     return { ...field, section: 'Chamber', capability: 'chamber', update: field.subsection === 'Movement' ? 'live' : 'reset' };
 });
 export const schema = [
+    toggle('magnetic.enabled', 'Magnetic field', 'Magnetics', 'magnetic'),
+    { path: 'magnetic.pattern', label: 'Magnet arrangement', section: 'Magnetics', type: 'select', options: ['orbit', 'ring', 'single', 'grid'], capability: 'magnetic' },
+    range('magnetic.count', 'Magnet count', 'Magnetics', 1, 8, 1, 'magnetic'),
+    range('magnetic.strength', 'Field strength', 'Magnetics', 0, 3, 0.05, 'magnetic'),
+    range('magnetic.radius', 'Field radius', 'Magnetics', 0.4, 3, 0.05, 'magnetic'),
+    range('magnetic.spacing', 'Spike spacing', 'Magnetics', 0.3, 1.2, 0.02, 'magnetic'),
+    range('magnetic.threshold', 'Instability threshold', 'Magnetics', 0.05, 0.8, 0.01, 'magnetic'),
+    range('magnetic.sharpness', 'Spike sharpness', 'Magnetics', 1, 4, 0.1, 'magnetic'),
+    range('magnetic.speed', 'Magnet movement', 'Magnetics', 0, 1.5, 0.01, 'magnetic'),
+    range('magnetic.pulse', 'Field pulsation', 'Magnetics', 0, 0.8, 0.01, 'magnetic'),
+    range('magnetic.response', 'Liquid response', 'Magnetics', 1, 15, 0.5, 'magnetic'),
+    range('magnetic.smoothing', 'Surface smoothing', 'Magnetics', 0, 0.5, 0.01, 'magnetic'),
     { path: 'pool.resolution', label: 'GPU grid', section: 'Waves', type: 'select', options: ['128', '256', '512'], capability: 'heightfield', update: 'reset' },
     range('pool.fill', 'Water level', 'Waves', 0.15, 0.8, 0.01, 'heightfield', 'reset'),
     range('pool.waveSpeed', 'Wave speed', 'Waves', 0.2, 4, 0.1, 'heightfield'),
@@ -383,9 +415,9 @@ export function resolveSettings(id, overrides = {}) {
     config.physics.viscosity = material.viscosity;
     config.physics.tension = material.tension;
     config.rendering.opacity = material.opacity;
-    config.rendering.roughness = selected === 'mercury' ? 0.06 : defaults.rendering.roughness;
+    config.rendering.roughness = selected === 'ferrofluid' ? 0.075 : selected === 'mercury' ? 0.06 : defaults.rendering.roughness;
     config.rendering.metalness = selected === 'mercury' ? 1 : 0;
-    config.rendering.transmission = selected === 'mercury' || selected === 'ink' ? 0 : 1;
+    config.rendering.transmission = ['mercury', 'ink', 'ferrofluid'].includes(selected) ? 0 : 1;
     config.rendering = merge(config.rendering, environmentDefaults[id].rendering ?? {});
     return merge(config, overrides);
 }
