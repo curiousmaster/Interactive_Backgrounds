@@ -163,7 +163,7 @@ export function mountSettingsEditor(lab) {
         }).description;
         const groups = new Map(), query = $('search').value.toLowerCase();
         for (const s of lab.visibleSchema()) {
-            if (query && !`${s.label} ${s.section} ${s.path}`.toLowerCase().includes(query)) {
+            if (query && !`${s.label} ${s.section} ${s.subsection ?? ""} ${s.path}`.toLowerCase().includes(query)) {
                 continue;
             }
             if (!groups.has(s.section)) {
@@ -175,7 +175,22 @@ export function mountSettingsEditor(lab) {
                 $('sections').append(d);
                 groups.set(s.section, d);
             }
-            const d = groups.get(s.section), label = document.createElement('label'), name = document.createElement('span'), out = document.createElement('output');
+            let parent = groups.get(s.section);
+            if (s.subsection) {
+                const key = `${s.section}/${s.subsection}`;
+                if (!groups.has(key)) {
+                    const details = document.createElement('details');
+                    const summary = document.createElement('summary');
+                    details.dataset.name = key;
+                    details.open = !!query || opened.has(key);
+                    summary.textContent = s.subsection;
+                    details.append(summary);
+                    parent.append(details);
+                    groups.set(key, details);
+                }
+                parent = groups.get(key);
+            }
+            const d = parent, label = document.createElement('label'), name = document.createElement('span'), out = document.createElement('output');
             name.textContent = s.label;
             label.append(name);
             let input;
@@ -288,11 +303,19 @@ export function mountSettingsEditor(lab) {
         }
     };
     lab.addEventListener('environment', build);
-    lab.addEventListener('settings', sync);
+    function refresh() {
+        const paths = lab.visibleSchema().map(field => field.path);
+        if (!$('search').value && (paths.length !== controls.size || paths.some(path => !controls.has(path)))) {
+            build();
+        } else {
+            sync();
+        }
+    }
+    lab.addEventListener('settings', refresh);
     build();
     return () => {
         lab.removeEventListener('environment', build);
-        lab.removeEventListener('settings', sync);
+        lab.removeEventListener('settings', refresh);
         host.remove();
     };
 }

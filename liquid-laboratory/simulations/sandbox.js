@@ -10,7 +10,7 @@ export default {
     ],
     initialize(ctx) {
         const c = ctx.config;
-        ctx.setBounds(c.chamber.width, c.chamber.height, c.chamber.width);
+
         if (c.obstacles.enabled) {
             ctx.addObstacle(-2, 0, c.obstacles.radius);
             ctx.addObstacle(2, -1.7, c.obstacles.radius);

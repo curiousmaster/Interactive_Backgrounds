@@ -1,3 +1,4 @@
+import { Chamber } from './chamber.js';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { MarchingCubes } from 'three/addons/objects/MarchingCubes.js';
@@ -121,7 +122,7 @@ export class Simulator extends EventTarget {
     }
     visibleSchema() {
         return schema.filter(s => {
-            return !s.capability || this.environment.capabilities.includes(s.capability);
+            return (!s.capability || this.environment.capabilities.includes(s.capability)) && (!s.shapes || s.shapes.includes(this.config.chamber.type));
         });
     }
     change(path, value) {
@@ -170,6 +171,8 @@ export class Simulator extends EventTarget {
         this.time = 0;
         this.acc = 0;
         this.pointer = null;
+        this.chamber = new Chamber(this.config.chamber, this.config.view.mode === '2D');
+        this.setBounds(this.chamber.width, this.chamber.height, this.chamber.depth);
         this.environment.initialize(this);
         this.graphics.rebuild(this);
         this.resize();
@@ -268,14 +271,7 @@ export class Simulator extends EventTarget {
         this.carry[id] = n;
     }
     collide(p) {
-        if (this.config.view.mode === '3D') {
-            p.z = clamp(p.z, -this.depth / 2 + R, this.depth / 2 - R);
-        }
-        else {
-            p.z = 0;
-        }
-        p.x = clamp(p.x, -this.width / 2 + R, this.width / 2 - R);
-        p.y = clamp(p.y, -this.height / 2 + R, this.height / 2 - R);
+        this.chamber.constrain(p, this.config.chamber.collisionMargin);
         for (const o of this.obstacles) {
             let dx = p.x - o.x;
             let dy = p.y - o.y;
@@ -293,14 +289,7 @@ export class Simulator extends EventTarget {
                 p.z = dz / d * r;
             }
         }
-        p.x = clamp(p.x, -this.width / 2 + R, this.width / 2 - R);
-        p.y = clamp(p.y, -this.height / 2 + R, this.height / 2 - R);
-        if (this.config.view.mode === '3D') {
-            p.z = clamp(p.z, -this.depth / 2 + R, this.depth / 2 - R);
-        }
-        else {
-            p.z = 0;
-        }
+        this.chamber.constrain(p, this.config.chamber.collisionMargin);
     }
     step(dt) {
         const c = this.config;
@@ -330,7 +319,9 @@ export class Simulator extends EventTarget {
             p.ox = p.x;
             p.oy = p.y;
             p.oz = p.z;
-            p.vy -= c.physics.gravity * dt;
+            const tilt = THREE.MathUtils.degToRad(c.chamber.tilt + c.chamber.rocking * Math.sin(this.time * c.chamber.rockingSpeed * Math.PI * 2));
+            p.vx += Math.sin(tilt) * c.physics.gravity * dt;
+            p.vy -= Math.cos(tilt) * c.physics.gravity * dt;
             if (m && c.interaction.tool === 'stir') {
                 const d = Math.hypot(p.x - m.x, p.y - m.y, p.z - m.z), f = Math.max(0, 1 - d / c.interaction.radius) * c.interaction.strength;
                 p.vx += m.vx * f * dt;
@@ -584,41 +575,8 @@ class WebGLView {
         const thickness = lab.config.chamber.glassThickness;
         const width = lab.width;
         const height = lab.height;
-        const glass = new THREE.MeshPhysicalMaterial({
-            color: 0xf1fffc,
-            metalness: 0,
-            roughness: lab.config.chamber.glassRoughness,
-            transmission: 1,
-            thickness,
-            ior: lab.config.chamber.glassIOR,
-            envMapIntensity: 1,
-            side: THREE.FrontSide
-        });
-        const addPanel = (w, h, d, x, y, z) => {
-            const panel = new THREE.Mesh(
-                new THREE.BoxGeometry(w, h, d),
-                glass.clone()
-            );
-            panel.position.set(x, y, z);
-            this.group.add(panel);
-        };
-        addPanel(width + 2 * thickness, thickness, depth + 2 * thickness,
-            0, -height / 2 - thickness / 2, 0);
-        for (const sign of [-1, 1]) {
-            addPanel(thickness, height, depth + 2 * thickness,
-                sign * (width + thickness) / 2, 0, 0);
-            addPanel(width, height, thickness,
-                0, 0, sign * (depth + thickness) / 2);
-        }
-        glass.dispose();
-        this.clipPlanes = [
-            new THREE.Plane(new THREE.Vector3(1, 0, 0), width / 2),
-            new THREE.Plane(new THREE.Vector3(-1, 0, 0), width / 2),
-            new THREE.Plane(new THREE.Vector3(0, 1, 0), height / 2),
-            new THREE.Plane(new THREE.Vector3(0, -1, 0), height / 2),
-            new THREE.Plane(new THREE.Vector3(0, 0, 1), depth / 2),
-            new THREE.Plane(new THREE.Vector3(0, 0, -1), depth / 2)
-        ];
+        lab.chamber.build(this.group);
+        this.clipPlanes = [];
         for (const obstacle of lab.obstacles) {
             const mesh = new THREE.Mesh(
                 new THREE.SphereGeometry(obstacle.r, 24, 16),
@@ -685,7 +643,7 @@ class WebGLView {
         material.roughness = config.rendering.roughness;
         material.metalness = config.rendering.metalness;
         material.opacity = config.rendering.opacity;
-        material.transmission = config.rendering.transmission * (1 - material.metalness);
+        material.transmission = config.view.mode === '2D' ? 0 : config.rendering.transmission * (1 - material.metalness);
         material.ior = config.rendering.ior;
         material.thickness = 0.35;
         material.opacity = material.transmission > 0 ? 1 : config.rendering.opacity;
@@ -733,9 +691,8 @@ class WebGLView {
                     const wx = (x / resolution - 0.5) * size;
                     const wy = (y / resolution - 0.5) * size;
                     const wz = (z / resolution - 0.5) * size;
-                    if (Math.abs(wx) > lab.width / 2 ||
-                        Math.abs(wy) > lab.height / 2 ||
-                        Math.abs(wz) > (lab.config.view.mode === '3D' ? lab.depth / 2 : 0.3)) {
+                    if (lab.chamber.distance(wx, wy, lab.config.view.mode === '2D' ? 0 : wz) > 0 ||
+                        (lab.config.view.mode === '2D' && Math.abs(wz) > 0.3)) {
                         field[x + y * resolution + z * resolution * resolution] = 0;
                     }
                 }
@@ -751,8 +708,9 @@ class WebGLView {
         const background = lab.config.rendering.background;
         const alpha = background === 'transparent' ? 0 : background.length === 9 ? parseInt(background.slice(7), 16) / 255 : 1;
         this.renderer.setClearColor(background === 'transparent' ? 0 : background.slice(0, 7), alpha);
-        this.drops.visible = !lab.config.rendering.surface;
-        if (lab.config.rendering.surface) {
+        const surfaceMode = lab.config.rendering.surface && lab.config.view.mode === '3D';
+        this.drops.visible = !surfaceMode;
+        if (surfaceMode) {
             this.updateSurface(lab);
         }
         else if (this.surface) {
