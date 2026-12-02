@@ -158,6 +158,7 @@ export class Simulator extends EventTarget {
             this.config.physics.viscosity = m.viscosity;
             this.config.physics.tension = m.tension;
             this.config.rendering.opacity = m.opacity;
+            this.config.rendering.roughness = value === 'mercury' ? 0.06 : 0.025;
             this.config.rendering.metalness = value === 'mercury' ? 1 : 0;
             this.config.rendering.transmission = value === 'mercury' || value === 'ink' ? 0 : 1;
         }

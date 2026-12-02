@@ -14,7 +14,7 @@ export const materials = {
         opacity: 0.80
     },
     mercury: {
-        color: '#c6d3e2',
+        color: '#e5e7eb',
         viscosity: 0.015,
         tension: 0.16,
         opacity: 1.00
@@ -34,6 +34,7 @@ export const defaults = {
         damping: 0.995,
         rain: 0.3,
         caustics: 1,
+        meniscus: 0.025,
         waves: 0
     },
     editor: {
@@ -199,6 +200,7 @@ export const schema = [
     range('pool.damping', 'Wave damping', 'Waves', 0.95, 1, 0.001, 'heightfield'),
     range('pool.rain', 'Rain drops / second', 'Waves', 0, 15, 0.1, 'heightfield'),
     range('pool.waves', 'Wave generator', 'Waves', 0, 1, 0.01, 'heightfield'),
+    range('pool.meniscus', 'Meniscus height', 'Waves', 0, 0.1, 0.005, 'heightfield'),
     range('pool.caustics', 'Caustic intensity', 'Waves', 0, 2, 0.05, 'heightfield'),
     ...chamberFields,
     toggle('lighting.enabled', 'Environment mapping', 'Environmental Lighting'),
@@ -356,6 +358,7 @@ export function resolveSettings(id, overrides = {}) {
     config.physics.viscosity = material.viscosity;
     config.physics.tension = material.tension;
     config.rendering.opacity = material.opacity;
+    config.rendering.roughness = selected === 'mercury' ? 0.06 : defaults.rendering.roughness;
     config.rendering.metalness = selected === 'mercury' ? 1 : 0;
     config.rendering.transmission = selected === 'mercury' || selected === 'ink' ? 0 : 1;
     config.rendering = merge(config.rendering, environmentDefaults[id].rendering ?? {});

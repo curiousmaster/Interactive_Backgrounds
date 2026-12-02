@@ -29,6 +29,8 @@ export class PoolRenderer {
                 rotation: { value: 0 },
                 caustics: { value: 1 },
                 absorption: { value: 8 },
+                roughness: { value: 0.025 },
+                meniscus: { value: 0.025 },
                 tint: { value: new THREE.Color() },
                 backgroundColor: { value: new THREE.Color(0x0b101b) }
             }
@@ -62,21 +64,66 @@ export class PoolRenderer {
         floor.position.y = -lab.height / 2 + 0.005;
         view.group.add(floor);
         this.floor = floor;
-        this.sides = new THREE.Mesh(
-            new THREE.CylinderGeometry(
-                1, 1, 1, 4, 1, true, Math.PI / 4
-            ),
-            new THREE.MeshPhysicalMaterial({
-                color: 0xc6e8ed,
-                transparent: true,
-                opacity: 0.08,
-                depthWrite: false,
-                roughness: 0.08
-            })
-        );
-        this.sides.scale.x = lab.width / Math.sqrt(2);
-        this.sides.scale.z = lab.depth / Math.sqrt(2);
-        this.sides.renderOrder = 5;
+        // Four subdivided walls share the exact surface UV coordinates.
+        this.sides = new THREE.Group();
+        this.sideMaterial = new THREE.MeshPhysicalMaterial({
+            side: THREE.DoubleSide,
+            roughness: 0.06,
+            transparent: true,
+            depthWrite: false
+        });
+        const uniforms = this.material.uniforms;
+        this.sideMaterial.onBeforeCompile = (shader) => {
+            shader.uniforms.poolState = uniforms.state;
+            shader.uniforms.poolDimensions = uniforms.dimensions;
+            shader.uniforms.poolMeniscus = uniforms.meniscus;
+            shader.vertexShader = `
+                uniform sampler2D poolState;
+                uniform vec2 poolDimensions;
+                uniform float poolMeniscus;
+                attribute vec2 poolUV;
+                attribute float topWeight;
+            ` + shader.vertexShader;
+            shader.vertexShader = shader.vertexShader.replace(
+                '#include <begin_vertex>',
+                `#include <begin_vertex>
+                vec2 edge = min(poolUV, 1.0 - poolUV) * poolDimensions;
+                float rim = poolMeniscus * exp(-min(edge.x, edge.y) * 12.0);
+                transformed.y += topWeight * (texture2D(poolState, poolUV).r + rim);`
+            );
+        };
+        const corners = [[0, 0], [1, 0], [1, 1], [0, 1]];
+        for (let side = 0; side < 4; side++) {
+            const start = corners[side];
+            const end = corners[(side + 1) % 4];
+            const positions = [];
+            const coordinates = [];
+            const weights = [];
+            const indices = [];
+            for (let i = 0; i <= 128; i++) {
+                const t = i / 128;
+                const x = THREE.MathUtils.lerp(start[0], end[0], t);
+                const z = THREE.MathUtils.lerp(start[1], end[1], t);
+                for (let row = 0; row < 2; row++) {
+                    positions.push((x - 0.5) * lab.width, row, (z - 0.5) * lab.depth);
+                    coordinates.push(x, z);
+                    weights.push(row);
+                }
+                if (i < 128) {
+                    const j = i * 2;
+                    indices.push(j, j + 1, j + 2, j + 1, j + 3, j + 2);
+                }
+            }
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            geometry.setAttribute('poolUV', new THREE.Float32BufferAttribute(coordinates, 2));
+            geometry.setAttribute('topWeight', new THREE.Float32BufferAttribute(weights, 1));
+            geometry.setIndex(indices);
+            geometry.computeVertexNormals();
+            const wall = new THREE.Mesh(geometry, this.sideMaterial);
+            wall.frustumCulled = false;
+            this.sides.add(wall);
+        }
         view.group.add(this.sides);
     }
 
@@ -117,20 +164,49 @@ export class PoolRenderer {
         }
         this.mesh.position.y = this.level(lab);
         const depth = lab.height * c.pool.fill;
-        this.sides.scale.y = depth;
-        this.sides.position.y = -lab.height / 2 + depth / 2;
-        this.sides.material.color.set(c.material.color);
-        this.sides.material.opacity = Math.min(0.95, 0.04 + c.rendering.opacity * 0.6);
+        const opaque = c.rendering.metalness >= 0.99 || c.rendering.opacity >= 0.999;
+        u.roughness.value = c.rendering.roughness;
+        u.meniscus.value = c.pool.meniscus * (c.rendering.metalness >= 0.99 ? -1 : 1);
+        u.caustics.value = opaque ? 0 : c.pool.caustics;
+        // Update only the base wall height; waves remain GPU-displaced.
+        if (this.wallDepth !== depth) {
+            this.wallDepth = depth;
+            for (const wall of this.sides.children) {
+                const positions = wall.geometry.attributes.position;
+                for (let i = 0; i < positions.count; i++) {
+                    positions.setY(i, i % 2 === 0 ? 0 : depth);
+                }
+                positions.needsUpdate = true;
+            }
+        }
+        this.sides.position.y = -lab.height / 2;
+        const material = this.sideMaterial;
+        material.color.set(c.material.color);
+        material.metalness = c.rendering.metalness;
+        material.roughness = c.rendering.roughness;
+        material.envMapIntensity = u.intensity.value * c.rendering.reflection;
+        material.opacity = opaque ? 1 : Math.max(0.02, c.rendering.opacity);
+        if (material.transparent === opaque) {
+            material.transparent = !opaque;
+            material.depthWrite = opaque;
+            material.needsUpdate = true;
+        }
+        this.floor.visible = !opaque;
     }
 
     dispose() {
         this.view.group.remove(this.mesh);
         this.mesh.geometry.dispose();
         this.material.dispose();
-        for (const mesh of [this.floor, this.sides]) {
+        for (const mesh of [this.floor]) {
             this.view.group.remove(mesh);
             mesh.geometry.dispose();
             mesh.material.dispose();
         }
+        this.view.group.remove(this.sides);
+        for (const wall of this.sides.children) {
+            wall.geometry.dispose();
+        }
+        this.sideMaterial.dispose();
     }
 }
