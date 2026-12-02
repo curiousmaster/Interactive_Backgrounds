@@ -227,7 +227,7 @@ export class Simulator extends EventTarget {
     }
     addParticle({ x, y, z = 0, vx = 0, vy = 0, vz = 0 }) {
         if (this.particles.length < this.config.simulation.maxParticles) {
-            this.particles.push({
+            const particle = {
                 x,
                 y,
                 z: this.config.view.mode === '3D' ? z : 0,
@@ -237,7 +237,12 @@ export class Simulator extends EventTarget {
                 ox: x,
                 oy: y,
                 oz: z
-            });
+            };
+            this.collide(particle);
+            particle.ox = particle.x;
+            particle.oy = particle.y;
+            particle.oz = particle.z;
+            this.particles.push(particle);
         }
     }
     addVolume(x, y, w, h) {
@@ -290,6 +295,12 @@ export class Simulator extends EventTarget {
         }
         p.x = clamp(p.x, -this.width / 2 + R, this.width / 2 - R);
         p.y = clamp(p.y, -this.height / 2 + R, this.height / 2 - R);
+        if (this.config.view.mode === '3D') {
+            p.z = clamp(p.z, -this.depth / 2 + R, this.depth / 2 - R);
+        }
+        else {
+            p.z = 0;
+        }
     }
     step(dt) {
         const c = this.config;
@@ -520,6 +531,9 @@ class WebGLView {
             alpha: true,
             antialias: true
         });
+        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        this.renderer.toneMappingExposure = 1;
+        this.renderer.localClippingEnabled = true;
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
         this.scene = new THREE.Scene();
         const room = new RoomEnvironment();
@@ -541,7 +555,7 @@ class WebGLView {
         this.scene.add(this.group);
         this.matrix = new THREE.Matrix4();
         this.raycaster = new THREE.Raycaster();
-        this.angle = 0;
+        this.angle = Math.PI / 4;
         this.last = performance.now();
         this.frame = 0;
         this.hud = document.createElement('div');
@@ -566,15 +580,45 @@ class WebGLView {
 
     rebuild(lab) {
         this.clearGroup();
-        const depth = lab.config.view.mode === '3D' ? lab.depth : 0.02;
-        const box = new THREE.BoxGeometry(lab.width, lab.height, depth);
-        const edges = new THREE.EdgesGeometry(box);
-        box.dispose();
-        this.group.add(new THREE.LineSegments(edges, new THREE.LineBasicMaterial({
-            color: 0x7187a6,
-            transparent: true,
-            opacity: 0.5
-        })));
+        const depth = lab.config.view.mode === '3D' ? lab.depth : 0.6;
+        const thickness = lab.config.chamber.glassThickness;
+        const width = lab.width;
+        const height = lab.height;
+        const glass = new THREE.MeshPhysicalMaterial({
+            color: 0xf1fffc,
+            metalness: 0,
+            roughness: lab.config.chamber.glassRoughness,
+            transmission: 1,
+            thickness,
+            ior: lab.config.chamber.glassIOR,
+            envMapIntensity: 1,
+            side: THREE.FrontSide
+        });
+        const addPanel = (w, h, d, x, y, z) => {
+            const panel = new THREE.Mesh(
+                new THREE.BoxGeometry(w, h, d),
+                glass.clone()
+            );
+            panel.position.set(x, y, z);
+            this.group.add(panel);
+        };
+        addPanel(width + 2 * thickness, thickness, depth + 2 * thickness,
+            0, -height / 2 - thickness / 2, 0);
+        for (const sign of [-1, 1]) {
+            addPanel(thickness, height, depth + 2 * thickness,
+                sign * (width + thickness) / 2, 0, 0);
+            addPanel(width, height, thickness,
+                0, 0, sign * (depth + thickness) / 2);
+        }
+        glass.dispose();
+        this.clipPlanes = [
+            new THREE.Plane(new THREE.Vector3(1, 0, 0), width / 2),
+            new THREE.Plane(new THREE.Vector3(-1, 0, 0), width / 2),
+            new THREE.Plane(new THREE.Vector3(0, 1, 0), height / 2),
+            new THREE.Plane(new THREE.Vector3(0, -1, 0), height / 2),
+            new THREE.Plane(new THREE.Vector3(0, 0, 1), depth / 2),
+            new THREE.Plane(new THREE.Vector3(0, 0, -1), depth / 2)
+        ];
         for (const obstacle of lab.obstacles) {
             const mesh = new THREE.Mesh(
                 new THREE.SphereGeometry(obstacle.r, 24, 16),
@@ -585,14 +629,14 @@ class WebGLView {
         }
         this.drops = new THREE.InstancedMesh(
             new THREE.SphereGeometry(R, 12, 8),
-            new THREE.MeshStandardMaterial(),
+            new THREE.MeshPhysicalMaterial(),
             3000
         );
         this.drops.frustumCulled = false;
         this.group.add(this.drops);
         this.surface = null;
         this.resolution = 0;
-        this.angle = 0;
+        this.angle = Math.PI / 4;
     }
 
     resize() {
@@ -641,7 +685,12 @@ class WebGLView {
         material.roughness = config.rendering.roughness;
         material.metalness = config.rendering.metalness;
         material.opacity = config.rendering.opacity;
+        material.transmission = config.rendering.transmission * (1 - material.metalness);
+        material.ior = config.rendering.ior;
+        material.thickness = 0.35;
+        material.opacity = material.transmission > 0 ? 1 : config.rendering.opacity;
         material.transparent = material.opacity < 1;
+        material.clippingPlanes = this.clipPlanes;
     }
 
     updateSurface(lab) {
@@ -654,7 +703,7 @@ class WebGLView {
             }
             this.surface = new MarchingCubes(
                 resolution,
-                new THREE.MeshStandardMaterial(),
+                new THREE.MeshPhysicalMaterial(),
                 false,
                 false,
                 100000
@@ -666,7 +715,7 @@ class WebGLView {
         const size = Math.max(lab.width, lab.height, lab.depth) + 2;
         this.surface.scale.setScalar(size / 2);
         this.surface.reset();
-        const strength = 92 * Math.pow(0.65 / size, 2);
+        const strength = 80 * Math.pow(0.85 / size, 2);
         for (const particle of lab.particles) {
             this.surface.addBall(
                 particle.x / size + 0.5,
@@ -675,6 +724,22 @@ class WebGLView {
                 strength,
                 12
             );
+        }
+        // Keep the scalar field inside the same inner bounds as the solver.
+        const field = this.surface.field;
+        for (let z = 0; z < resolution; z++) {
+            for (let y = 0; y < resolution; y++) {
+                for (let x = 0; x < resolution; x++) {
+                    const wx = (x / resolution - 0.5) * size;
+                    const wy = (y / resolution - 0.5) * size;
+                    const wz = (z / resolution - 0.5) * size;
+                    if (Math.abs(wx) > lab.width / 2 ||
+                        Math.abs(wy) > lab.height / 2 ||
+                        Math.abs(wz) > (lab.config.view.mode === '3D' ? lab.depth / 2 : 0.3)) {
+                        field[x + y * resolution + z * resolution * resolution] = 0;
+                    }
+                }
+            }
         }
         this.surface.update();
         this.updateMaterial(this.surface.material, lab);
@@ -686,7 +751,7 @@ class WebGLView {
         const background = lab.config.rendering.background;
         const alpha = background === 'transparent' ? 0 : background.length === 9 ? parseInt(background.slice(7), 16) / 255 : 1;
         this.renderer.setClearColor(background === 'transparent' ? 0 : background.slice(0, 7), alpha);
-        this.drops.visible = true;
+        this.drops.visible = !lab.config.rendering.surface;
         if (lab.config.rendering.surface) {
             this.updateSurface(lab);
         }

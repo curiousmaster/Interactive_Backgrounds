@@ -1,9 +1,11 @@
 export const environmentDefaults = {
     sandbox: {
         chamber: {
-            width: 16,
-            height: 10,
-            depth: 6
+            width: 8,
+            height: 6,
+            glassThickness: 0.22,
+            glassRoughness: 0.035,
+            glassIOR: 1.5
         },
         emitter: {
             enabled: true,
@@ -12,7 +14,7 @@ export const environmentDefaults = {
             sway: true
         },
         obstacles: {
-            enabled: true,
+            enabled: false,
             radius: 1.05
         }
     }
@@ -36,7 +38,8 @@ export const environmentPresets = {
                     tension: 0.16
                 },
                 rendering: {
-                    metalness: 0.9,
+                    metalness: 1,
+                    transmission: 0,
                     roughness: 0.12
                 }
             }
@@ -70,6 +73,7 @@ export const environmentPresets = {
                 },
                 rendering: {
                     glow: 1.8,
+                    transmission: 0,
                     background: '#090318'
                 }
             }

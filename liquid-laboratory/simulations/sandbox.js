@@ -10,13 +10,13 @@ export default {
     ],
     initialize(ctx) {
         const c = ctx.config;
-        ctx.setBounds(c.chamber.width, c.chamber.height, c.chamber.depth);
+        ctx.setBounds(c.chamber.width, c.chamber.height, c.chamber.width);
         if (c.obstacles.enabled) {
             ctx.addObstacle(-2, 0, c.obstacles.radius);
             ctx.addObstacle(2, -1.7, c.obstacles.radius);
             ctx.addObstacle(0, -3, c.obstacles.radius * .7);
         }
-        ctx.addVolume(-ctx.width / 2 + .4, -ctx.height / 2 + .4, 3, 2);
+        ctx.addVolume(-ctx.width / 2 + 0.4, -ctx.height / 2 + 0.4, 3, 2);
     },
     update(ctx, dt) {
         const e = ctx.config.emitter;

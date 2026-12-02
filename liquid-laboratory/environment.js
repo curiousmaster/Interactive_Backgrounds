@@ -2,7 +2,7 @@ import { environmentDefaults } from './settings.js';
 
 export const materials = {
     water: {
-        color: '#38bdf8',
+        color: '#b6e4ed',
         viscosity: 0.035,
         tension: 0.025
     },
@@ -38,24 +38,26 @@ export const defaults = {
     },
     material: {
         preset: 'water',
-        color: '#38bdf8'
+        color: '#b6e4ed'
     },
     view: {
         mode: '3D',
         perspective: true,
         orbit: true,
         orbitSpeed: 8,
-        tilt: 20,
+        tilt: 32,
         zoom: 1
     },
     rendering: {
         resolution: 40,
-        roughness: 0.18,
-        metalness: 0.15,
+        roughness: 0.07,
+        metalness: 0,
         background: '#080d19',
-        glow: 0.7,
+        glow: 0,
         surface: true,
-        opacity: 0.9
+        opacity: 1,
+        transmission: 0.92,
+        ior: 1.333
     },
     interaction: {
         radius: 1.2,
@@ -103,7 +105,11 @@ export const schema = [
     range('rendering.resolution', 'Surface resolution', 'Rendering', 20, 48, 4),
     range('rendering.roughness', 'Roughness', 'Rendering', 0, 1, .05),
     range('rendering.metalness', 'Metalness', 'Rendering', 0, 1, .05),
-    range('chamber.depth', 'Depth', 'Chamber', 2, 12, 1, 'chamber', 'reset'),
+    range('chamber.glassThickness', 'Glass thickness', 'Chamber', 0.08, 0.6, 0.02, 'chamber', 'reset'),
+    range('chamber.glassRoughness', 'Glass roughness', 'Chamber', 0, 0.4, 0.01, 'chamber', 'reset'),
+    range('chamber.glassIOR', 'Glass refractive index', 'Chamber', 1.1, 1.8, 0.01, 'chamber', 'reset'),
+    range('rendering.transmission', 'Liquid transmission', 'Rendering', 0, 1, 0.01),
+    range('rendering.ior', 'Liquid refractive index', 'Rendering', 1, 2, 0.01),
     range('simulation.speed', 'Speed', 'Simulation', 0, 2, .05),
     range('simulation.maxParticles', 'Particle limit', 'Simulation', 200, 3000, 100),
     range('simulation.iterations', 'Solver iterations', 'Simulation', 1, 6, 1),
@@ -145,7 +151,7 @@ export const schema = [
     },
     range('interaction.radius', 'Tool radius', 'Interaction', .2, 3, .1),
     range('interaction.strength', 'Force', 'Interaction', 0, 30, 1),
-    range('chamber.width', 'Width', 'Chamber', 8, 24, 1, 'chamber', 'reset'),
+    range('chamber.width', 'Square bowl size', 'Chamber', 6, 16, 1, 'chamber', 'reset'),
     range('chamber.height', 'Height', 'Chamber', 6, 16, 1, 'chamber', 'reset'),
     toggle('emitter.enabled', 'Enabled', 'Emitter', 'emitter'),
     range('emitter.rate', 'Particles / second', 'Emitter', 0, 250, 5, 'emitter'),
