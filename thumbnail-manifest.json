@@ -328,12 +328,12 @@
       "bootstrapped": true
     },
     "spectral-prism": {
-      "sourceHash": "df537719f12ad2c0d5a7c44c1a6eeff6f3eede3e567e61f4b1281be46a3a9cbf",
+      "sourceHash": "2ed8ca98adda1c37bf2f8c0a202445aa70d0f96982c5b264172ce059cf36f65e",
       "captureTime": 3000,
-      "score": 13.025492821629292,
-      "size": 8062,
-      "thumbnailHash": "c17a0e5d37429408ba396afe779a393b1beb31ab9c9db604c1f2757505b67396",
-      "generatedAt": "2026-12-01T08:55:40.478Z"
+      "score": 12.639985008433309,
+      "size": 7518,
+      "thumbnailHash": "f42d0eebfa5b22e69bcdff3d0a76193988de3ce500514253ae6ef6337f165cea",
+      "generatedAt": "2026-12-02T09:34:18.351Z"
     },
     "stellar-extreme": {
       "sourceHash": "9a63162c0ff141ebfc3084ae1a899ee219a5a02e79980ae72a9f4dbadef8df73",
